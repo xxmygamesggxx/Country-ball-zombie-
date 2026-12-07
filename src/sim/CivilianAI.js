@@ -1,0 +1,79 @@
+// Civilians: hide until found, follow their rescuer, run for the shelter, panic near zombies.
+// Also used for cutscene pedestrians ("pedestrian" / "panic" states).
+import { dist, yawTo, lerpAngle } from '../core/math.js';
+import { followPath, steerTo } from './HumanAI.js';
+
+export function updateCivilian(w, c, dt) {
+  // Panic overlay when zombies are close
+  const threat = c.state === 'hidden' ? null : w.findZombieNear(c.x, c.z, c.state === 'pedestrian' || c.state === 'panic' ? 7 : 4.5);
+  if (threat && c.fleeT <= 0) {
+    c.fleeT = 1.2 + w.rng.next() * 0.6; c.fleeFrom = threat;
+    c.anim.panic = 1;
+    if (w.rng.next() < 0.45) w.events.emit('scream', { unit: c });
+    if (c.state === 'pedestrian') c.state = 'panic';
+  }
+  if (c.fleeT > 0) {
+    c.fleeT -= dt;
+    const t = c.fleeFrom;
+    let dx = c.x - t.x, dz = c.z - t.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+    // avoid running into walls: rotate escape vector if blocked
+    for (let k = 0; k < 6 && w.grid.blockedAt(c.x + dx * 1.2, c.z + dz * 1.2); k++) {
+      const a = (k % 2 ? 1 : -1) * 0.6 * Math.ceil((k + 1) / 2);
+      const ca = Math.cos(a), sa = Math.sin(a);
+      [dx, dz] = [dx * ca - dz * sa, dx * sa + dz * ca];
+    }
+    c.vx = dx * c.speed * 1.1; c.vz = dz * c.speed * 1.1;
+    c.yaw = lerpAngle(c.yaw, yawTo(c.vx, c.vz), Math.min(1, dt * 10));
+    if (c.fleeT <= 0) c.path = null;
+    return;
+  }
+
+  switch (c.state) {
+    case 'hidden': {
+      c.vx = 0; c.vz = 0;
+      const rescuer = w.findRescuer(c);
+      if (rescuer) {
+        c.hidden = false; c.state = 'following'; c.leader = rescuer;
+        w.events.emit('civilianFound', { civilian: c, rescuer });
+      }
+      break;
+    }
+    case 'following': {
+      const L = c.leader;
+      if (!L || !L.alive || L.removed || (w.safeZone && w.inSafeZone(L.x, L.z)) || dist(c.x, c.z, L.x, L.z) > 24) {
+        c.state = 'toShelter'; c.path = null; break;
+      }
+      const d = dist(c.x, c.z, L.x, L.z);
+      if (d > 2.4) {
+        c.repathT -= dt;
+        if (c.repathT <= 0 || !c.path) { c.repathT = 0.7; w.setPath(c, L.x, L.z); }
+        followPath(c, c.speed * (d > 6 ? 1.1 : 0.9));
+      } else { c.vx = 0; c.vz = 0; }
+      break;
+    }
+    case 'toShelter': {
+      const s = w.shelterPoint;
+      if (!s) { c.vx = 0; c.vz = 0; break; }
+      if (dist(c.x, c.z, s.x, s.z) < 1.6) { w.rescueCivilian(c); break; }
+      if (!c.path) { if (!w.setPath(c, s.x, s.z)) { c.vx = 0; c.vz = 0; break; } }
+      if (followPath(c, c.speed)) c.path = null;
+      break;
+    }
+    case 'pedestrian': {
+      const r = c.route;
+      if (!r || !r.length) { c.vx = 0; c.vz = 0; break; }
+      const p = r[c.routeIdx % r.length];
+      if (steerTo(c, p.x, p.z, c.speed * 0.36, 0.6)) c.routeIdx++;
+      break;
+    }
+    case 'panic': {
+      // keep running away from the infection area, then cower
+      c.panicT = (c.panicT || 0) + dt;
+      if (c.panicT > 6) { c.vx *= 0.9; c.vz *= 0.9; }
+      break;
+    }
+    default:
+      c.vx = 0; c.vz = 0;
+  }
+  if (c.vx || c.vz) c.yaw = lerpAngle(c.yaw, yawTo(c.vx, c.vz), Math.min(1, dt * 8));
+}

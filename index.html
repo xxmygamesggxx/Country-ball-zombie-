@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#0b1018" />
+<title>The Last Revival</title>
+<link rel="stylesheet" href="style.css" />
+<script type="importmap">{ "imports": { "three": "./lib/three.module.min.js" } }</script>
+</head>
+<body>
+<div id="app">
+  <div id="stage"></div>
+  <canvas id="overlay"></canvas>
+  <div id="selbox"></div>
+
+  <!-- ============ HUD ============ -->
+  <div id="hud" class="hidden">
+    <div id="topbar">
+      <div id="mission-info">
+        <div id="mission-title"><img id="mission-flag" alt="" /> <span>CAMPAIGN 1 — FIRST RESPONSE</span></div>
+        <div id="mission-status">—</div>
+        <div id="mission-reinf">—</div>
+      </div>
+      <div id="top-buttons">
+        <button id="btn-objectives" class="tb" title="Objectives (O)">☰<span class="lbl"> Objectives</span></button>
+        <button id="btn-pause" class="tb" title="Pause (P)">❚❚</button>
+        <button data-speed="1" class="tb speed active" title="Normal speed">1×</button>
+        <button data-speed="2" class="tb speed" title="Double speed">2×</button>
+        <button data-speed="3" class="tb speed" title="Triple speed">3×</button>
+        <button id="btn-camreset" class="tb" title="Reset camera (Home)">⌂</button>
+        <button id="btn-menu" class="tb" title="Menu (Esc)">⚙</button>
+      </div>
+    </div>
+    <div id="objectives" class="panel"><h3>OBJECTIVES</h3><ul id="obj-list"></ul></div>
+    <div id="radio"></div>
+    <div id="alert"></div>
+    <div id="hint"></div>
+    <div id="bottom">
+      <div id="selection" class="panel"><div id="sel-empty">No units selected<br><small>Click or drag to select officers · Tab selects all</small></div><div id="sel-cards"></div></div>
+      <div id="commands" class="panel">
+        <div class="cmd-row">
+          <button class="cmd" data-cmd="move" title="Move (right-click / tap ground)"><i>➜</i><span>Move</span><kbd>M</kbd></button>
+          <button class="cmd" data-cmd="attack" title="Attack target or attack-move (F)"><i>✛</i><span>Attack</span><kbd>F</kbd></button>
+          <button class="cmd" data-cmd="hold" title="Hold position (H)"><i>■</i><span>Hold</span><kbd>H</kbd></button>
+          <button class="cmd" data-cmd="defend" title="Defend current spot (V)"><i>⛨</i><span>Defend</span><kbd>V</kbd></button>
+          <button class="cmd" data-cmd="guard" title="Guard an area (G)"><i>◎</i><span>Guard</span><kbd>G</kbd></button>
+          <button class="cmd" data-cmd="follow" title="Follow a unit (Y)"><i>⇢</i><span>Follow</span><kbd>Y</kbd></button>
+          <button class="cmd" data-cmd="retreat" title="Retreat to the fallback position (R)"><i>↩</i><span>Retreat</span><kbd>R</kbd></button>
+          <button class="cmd" data-cmd="stop" title="Stop (X)"><i>✕</i><span>Stop</span><kbd>X</kbd></button>
+        </div>
+        <div class="cmd-row">
+          <button class="cmd wide" data-cmd="barricade" title="Move an object into a barricade position (B)"><i>🚧</i><span>Barricade</span><kbd>B</kbd></button>
+          <button class="cmd wide" data-cmd="build" title="Build a road barrier from the van's kits (N)"><i>⊞</i><span>Build barrier <b id="kits">6</b></span><kbd>N</kbd></button>
+          <button class="cmd wide" data-cmd="repair" title="Repair a damaged barricade (J)"><i>🔧</i><span>Repair</span><kbd>J</kbd></button>
+          <button class="cmd wide" data-cmd="rotate" title="Rotate placement (T)"><i>↻</i><span>Rotate</span><kbd>T</kbd></button>
+          <button class="cmd wide go" id="btn-ready" data-cmd="ready" title="Signal ready — begin the defense now"><i>⚑</i><span>Begin defense</span></button>
+        </div>
+        <div id="mode-line"></div>
+      </div>
+      <canvas id="minimap" width="200" height="200"></canvas>
+    </div>
+    <div id="admin" class="panel hidden">
+      <h3>ADMIN MODE</h3>
+      <button data-admin="wave">Spawn wave</button>
+      <button data-admin="horde">Spawn 25 at cursor</button>
+      <button data-admin="clear">Kill zombies near camera</button>
+      <button data-admin="god">God mode: off</button>
+      <button data-admin="kits">+5 barrier kits</button>
+      <button data-admin="defense">Start defense</button>
+      <button data-admin="reinforce">Reinforcements now</button>
+      <button data-admin="win">Instant win</button>
+      <button data-admin="lose">Instant lose</button>
+      <div id="admin-stats"></div>
+    </div>
+    <div id="mobile-fab" class="hidden">
+      <button id="fab-box" title="Box select">▢</button>
+      <button id="fab-all" title="Select all officers">⚇</button>
+    </div>
+  </div>
+
+  <!-- ============ CINEMATIC LAYER ============ -->
+  <div id="cine" class="hidden">
+    <div class="bar top"></div><div class="bar bottom"></div>
+    <div id="chapter"><div class="ch-num"></div><div class="ch-title"></div><div class="ch-loc"></div></div>
+    <div id="subtitle"></div>
+    <div id="cine-skip"><button id="btn-skip">Skip ▸</button><button id="btn-skipall">Skip all ▸▸</button></div>
+  </div>
+
+  <!-- ============ SCREENS ============ -->
+  <div id="screen-title" class="screen">
+    <div class="title-wrap">
+      <div class="title-pre">A WORLDWIDE ZOMBIE APOCALYPSE · REAL-TIME STRATEGY</div>
+      <h1>THE LAST <span>REVIVAL</span></h1>
+      <div class="title-sub">Phase 1 — <img class="inline-flag" data-flag="norway" alt=""> Norway</div>
+      <div class="menu">
+        <button id="btn-new" class="big">Begin Campaign</button>
+        <button id="btn-continue">Play Mission 1 (skip story)</button>
+        <button id="btn-campaigns">World Campaign Map</button>
+        <button id="btn-settings">Settings</button>
+        <button id="btn-howto">How to Play</button>
+      </div>
+      <div class="title-foot">Headphones recommended · All visuals &amp; audio generated in real time</div>
+    </div>
+  </div>
+
+  <div id="screen-campaigns" class="screen hidden">
+    <div class="screen-inner wide">
+      <h2>WORLD CAMPAIGN</h2>
+      <p class="muted">The outbreak spreads from Oslo across the world. ~100 campaigns are planned; Phase 1 contains Campaign 1.</p>
+      <div id="campaign-grid"></div>
+      <div class="row"><button class="back">Back</button></div>
+    </div>
+  </div>
+
+  <div id="screen-settings" class="screen hidden">
+    <div class="screen-inner">
+      <h2>SETTINGS</h2>
+      <label>Difficulty <select id="set-difficulty"><option value="easy">Recruit (easy)</option><option value="normal" selected>Officer (normal)</option><option value="hard">Veteran (hard)</option></select></label>
+      <label>Graphics <select id="set-quality"><option value="low">Low (mobile)</option><option value="medium">Medium</option><option value="high" selected>High</option></select></label>
+      <label>Master volume <input type="range" id="set-master" min="0" max="1" step="0.05" value="0.8"></label>
+      <label>Music volume <input type="range" id="set-music" min="0" max="1" step="0.05" value="0.55"></label>
+      <label>Effects volume <input type="range" id="set-sfx" min="0" max="1" step="0.05" value="0.9"></label>
+      <label><input type="checkbox" id="set-subs" checked> Subtitles</label>
+      <label><input type="checkbox" id="set-tts"> Voice narration (browser text-to-speech)</label>
+      <label><input type="checkbox" id="set-edge"> Edge scrolling</label>
+      <label><input type="checkbox" id="set-admin"> Admin mode (debug tools in mission)</label>
+      <div class="row"><button class="back">Back</button></div>
+    </div>
+  </div>
+
+  <div id="screen-howto" class="screen hidden">
+    <div class="screen-inner">
+      <h2>HOW TO PLAY</h2>
+      <div class="cols">
+        <div>
+          <h4>PC</h4>
+          <ul>
+            <li><b>WASD / arrows</b> move camera · <b>Q/E</b> rotate</li>
+            <li><b>Hold right mouse + drag</b> rotate camera · <b>wheel</b> zoom</li>
+            <li><b>Left-click</b> select · <b>drag</b> box-select · <b>Shift</b> add · <b>Tab</b> all</li>
+            <li><b>Right-click</b> ground = move, zombie = attack, officer = follow, car/dumpster = barricade, damaged barricade = repair</li>
+            <li><b>F</b> attack · <b>H</b> hold · <b>V</b> defend · <b>G</b> guard · <b>Y</b> follow · <b>R</b> retreat · <b>X</b> stop</li>
+            <li><b>B</b> barricade · <b>N</b> build barrier · <b>T</b> rotate · <b>J</b> repair</li>
+            <li><b>Ctrl+1-9</b> make group · <b>1-9</b> select group · <b>Home</b> reset camera · <b>P</b> pause</li>
+          </ul>
+        </div>
+        <div>
+          <h4>Mobile</h4>
+          <ul>
+            <li><b>Swipe</b> pan · <b>pinch</b> zoom · <b>two-finger twist</b> rotate</li>
+            <li><b>Tap</b> unit to select · <b>long-press + drag</b> (or ▢) box-select</li>
+            <li><b>Tap ground</b> to move · tap zombie to attack · tap a car to barricade with it</li>
+            <li>Use the command buttons for every other order</li>
+          </ul>
+          <h4>Infection</h4>
+          <p>Every human killed by the infected <b>rises as one of them</b> — your own officers included. Bitten officers may be infected and will turn when the timer runs out.</p>
+        </div>
+      </div>
+      <div class="row"><button class="back">Back</button></div>
+    </div>
+  </div>
+
+  <div id="screen-pause" class="screen hidden dim">
+    <div class="screen-inner small">
+      <h2>PAUSED</h2>
+      <div class="menu">
+        <button id="btn-resume" class="big">Resume</button>
+        <button id="btn-restart">Restart mission</button>
+        <button id="btn-pause-settings">Settings</button>
+        <button id="btn-pause-howto">Controls</button>
+        <button id="btn-quit">Quit to title</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="screen-debrief" class="screen hidden dim">
+    <div class="screen-inner">
+      <h2 id="db-title">MISSION COMPLETE</h2>
+      <div id="db-reason" class="muted"></div>
+      <div id="db-stars"></div>
+      <div id="db-stats"></div>
+      <ul id="db-obj"></ul>
+      <div class="row"><button id="btn-db-retry">Retry</button><button id="btn-db-map" class="big">Campaign map</button></div>
+    </div>
+  </div>
+
+  <div id="loading" class="screen hidden"><div class="spinner"></div><div id="loading-text">Loading…</div></div>
+  <div id="fade"></div>
+  <div id="rotate-hint">Rotate your device for the best experience ⟲</div>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

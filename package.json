@@ -1,0 +1,12 @@
+{
+  "name": "the-last-revival",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Last Revival — a 3D countryball zombie-apocalypse RTS. Phase 1: Oslo.",
+  "type": "module",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node tests/sim.test.mjs",
+    "test:browser": "node tests/browser.test.mjs"
+  }
+}
