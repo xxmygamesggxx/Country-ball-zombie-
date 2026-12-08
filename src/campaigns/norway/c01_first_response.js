@@ -321,7 +321,7 @@ export class FirstResponse extends Mission {
     for (const g of groups) {
       for (let i = 0; i < 6; i++) {
         const p = w.grid.nearestFree(g.x + (i % 3) * 1.4 - 1.4, g.z + Math.floor(i / 3) * 1.4) || g;
-        const u = w.spawnHuman('army_rifleman', p.x, p.z, { country: 'norway', name: `Pvt. ${w.rng.pick(['Aas', 'Bråten', 'Eide', 'Foss', 'Grande', 'Holm', 'Kvam', 'Lund', 'Myhre', 'Rud', 'Sæther', 'Tangen'])}` });
+        const u = w.spawnHuman('army_rifleman', p.x, p.z, { country: 'norway', infiniteAmmo: true, name: `Pvt. ${w.rng.pick(['Aas', 'Bråten', 'Eide', 'Foss', 'Grande', 'Holm', 'Kvam', 'Lund', 'Myhre', 'Rud', 'Sæther', 'Tangen'])}` });
         units.push(u);
       }
       w.orderGroup(units.slice(-6), 'attackMove', g.tx, g.tz);

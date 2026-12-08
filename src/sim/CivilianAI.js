@@ -33,14 +33,14 @@ export function updateCivilian(w, c, dt) {
       c.vx = 0; c.vz = 0;
       const rescuer = w.findRescuer(c);
       if (rescuer) {
-        c.hidden = false; c.state = 'following'; c.leader = rescuer;
+        c.hidden = false; c.found = true; c.state = 'following'; c.leader = rescuer;
         w.events.emit('civilianFound', { civilian: c, rescuer });
       }
       break;
     }
     case 'following': {
       const L = c.leader;
-      if (!L || !L.alive || L.removed || (w.safeZone && w.inSafeZone(L.x, L.z)) || dist(c.x, c.z, L.x, L.z) > 24) {
+      if (!L || !L.alive || L.removed || L.inVehicle || (w.safeZone && w.inSafeZone(L.x, L.z)) || dist(c.x, c.z, L.x, L.z) > 24 || (c.shelter && dist(L.x, L.z, c.shelter.x, c.shelter.z) < (c.shelter.r || 8) + 6)) {
         c.state = 'toShelter'; c.path = null; break;
       }
       const d = dist(c.x, c.z, L.x, L.z);
@@ -52,9 +52,9 @@ export function updateCivilian(w, c, dt) {
       break;
     }
     case 'toShelter': {
-      const s = w.shelterPoint;
+      const s = c.shelter || w.shelterPoint;
       if (!s) { c.vx = 0; c.vz = 0; break; }
-      if (dist(c.x, c.z, s.x, s.z) < 1.6) { w.rescueCivilian(c); break; }
+      if (dist(c.x, c.z, s.x, s.z) < (c.shelter ? Math.max(2.5, (s.r || 4) * 0.6) : 1.6)) { w.rescueCivilian(c); break; }
       if (!c.path) { if (!w.setPath(c, s.x, s.z)) { c.vx = 0; c.vz = 0; break; } }
       if (followPath(c, c.speed)) c.path = null;
       break;

@@ -21,7 +21,7 @@ export class FlowField {
     heap.clear();
     for (const s of sources) {
       const i = g.indexAt(s.x, s.z);
-      if (i < 0 || g.blocked[i]) continue;
+      if (i < 0 || g.zblock[i]) continue;
       const v = s.bias || 0;
       if (v < D[i]) { D[i] = v; heap.push(v, i); }
     }
@@ -34,12 +34,14 @@ export class FlowField {
       for (let k = 0; k < 8; k++) {
         const d = DIRS[k];
         const nx = cx + d[0], nz = cz + d[1];
-        if (g.isBlocked(nx, nz)) continue;
+        if (nx < 0 || nz < 0 || nx >= W || nz >= g.h) continue;
+        if (g.zblock[nz * W + nx]) continue;
         // diagonals require both orthogonal cells to be fully open (static and barricade)
         if (k >= 4 && (g.isZBlocked(cx + d[0], cz) || g.isZBlocked(cx, cz + d[1]))) continue;
         const ni = nz * W + nx;
         let nd = dcur + d[2];
         if (g.barricade[ni] !== 0) nd += this.barricadeCost;
+        else if (g.water[ni]) nd += 0.8; // wading along the sea bed is slower
         if (nd < D[ni]) { D[ni] = nd; heap.push(nd, ni); }
       }
     }
@@ -55,7 +57,7 @@ export class FlowField {
     for (let k = 0; k < 8; k++) {
       const d = DIRS[k];
       const nx = cx + d[0], nz = cz + d[1];
-      if (g.isBlocked(nx, nz)) continue;
+      if (!g.inb(nx, nz) || g.zblock[g.idx(nx, nz)]) continue;
       if (k >= 4 && (g.isZBlocked(cx + d[0], cz) || g.isZBlocked(cx, cz + d[1]))) continue;
       const ni = g.idx(nx, nz);
       const v = D[ni] + (k >= 4 ? 0.01 : 0);

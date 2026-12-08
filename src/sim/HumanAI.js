@@ -1,6 +1,8 @@
-// Behaviour for controllable units (police / military): orders, auto-engagement, hauling and building.
-import { dist, yawTo, lerpAngle } from '../core/math.js';
+// Behaviour for controllable units (police, soldiers, vehicles, emplacements, aircraft, boats):
+// orders, auto-engagement, transport, repair, hauling and building; plus the convoy driver AI.
+import { dist, yawTo, lerpAngle, angleDiff } from '../core/math.js';
 import { PROPS } from '../data/props.js';
+import { tickWeapons, fireControl, maxDirectRange } from './Combat.js';
 
 export function followPath(e, speed) {
   for (let guard = 0; guard < 3; guard++) {
@@ -8,9 +10,15 @@ export function followPath(e, speed) {
     const p = e.path[e.pathIdx];
     const dx = p.x - e.x, dz = p.z - e.z, d = Math.hypot(dx, dz);
     const last = e.pathIdx === e.path.length - 1;
-    if (d < (last ? 0.3 : 0.75)) { e.pathIdx++; continue; }
+    const tol = e.isVehicle ? (last ? 0.9 : 2.0) : (last ? 0.3 : 0.75);
+    if (d < tol) { e.pathIdx++; continue; }
     let sp = speed;
     if (last && d < 1.2) sp *= Math.max(0.35, d / 1.2);
+    if (e.isVehicle && !e.air) {
+      // vehicles turn before they drive: slow down for sharp corners
+      const want = yawTo(dx, dz), diff = Math.abs(angleDiff(e.yaw, want));
+      sp *= Math.max(0.2, Math.cos(Math.min(diff, 1.4)));
+    }
     e.vx = (dx / d) * sp; e.vz = (dz / d) * sp;
     return false;
   }
@@ -38,51 +46,37 @@ function checkStuck(w, h, dt, tx, tz) {
   } else s.n = 0;
 }
 
-function shootAt(w, h, z, moving) {
-  const wpn = h.weapon;
-  if (!wpn || h.reloadT > 0 || h.cooldown > 0) return;
-  h.cooldown = wpn.rof * (moving ? 1.35 : 1) * (0.9 + w.rng.next() * 0.2);
-  h.ammo--;
-  if (h.ammo <= 0) { h.reloadT = wpn.reload; w.events.emit('reload', { unit: h }); }
-  const d = dist(h.x, h.z, z.x, z.z);
-  const falloff = Math.min(1, Math.max(0.45, 1.15 - d / (wpn.range * 1.5)));
-  const p = wpn.acc * falloff * (moving ? 0.7 : 1) * (h.type.commander ? 1.1 : 1);
-  const hit = w.rng.next() < p;
-  h.yaw = yawTo(z.x - h.x, z.z - h.z);
-  h.anim.shoot = 0.12;
-  let tx = z.x, tz = z.z;
-  if (!hit) { tx += (w.rng.next() - 0.5) * 2.2; tz += (w.rng.next() - 0.5) * 2.2; }
-  w.events.emit('shot', { shooter: h, x0: h.x, z0: h.z, x1: tx, z1: tz, hit, weapon: wpn.id });
-  w.noise(h.x, h.z, wpn.noise);
-  if (hit) {
-    const crit = w.rng.next() < 0.12;
-    w.damageZombie(z, wpn.dmg * (crit ? 2.2 : 1), h);
-  }
+function validTarget(z) { return z && z.alive && !z.removed; }
+function unitSpeed(h) {
+  let s = h.speed;
+  if (h.isVehicle && h.fuel <= 0) s *= 0.25;
+  return s;
 }
 
-function validTarget(z) { return z && z.alive && !z.removed; }
-
 export function updateControllable(w, h, dt) {
-  if (h.cooldown > 0) h.cooldown -= dt;
-  if (h.reloadT > 0) { h.reloadT -= dt; if (h.reloadT <= 0) h.ammo = h.weapon.mag; }
+  tickWeapons(h, dt);
+  if (h.noiseT > 0) h.noiseT -= dt;
+  if (h.inVehicle && !h.carrying) { updatePassenger(w, h, dt); return; }
   const o = h.order;
+  const range = maxDirectRange(h);
 
   // acquire targets periodically
   h.scanT -= dt;
   if (h.scanT <= 0) {
-    h.scanT = 0.2 + w.rng.next() * 0.1;
-    if (h.weapon && !h.inVehicle) {
-      const keep = validTarget(h.autoTarget) && dist(h.x, h.z, h.autoTarget.x, h.autoTarget.z) <= h.weapon.range && w.grid.los(h.x, h.z, h.autoTarget.x, h.autoTarget.z);
-      if (!keep) h.autoTarget = w.findZombieTarget(h, h.weapon.range);
+    h.scanT = 0.2 + w.rng.next() * 0.12;
+    if (range > 0) {
+      const keep = validTarget(h.autoTarget) && dist(h.x, h.z, h.autoTarget.x, h.autoTarget.z) <= range && (h.air || w.grid.los(h.x, h.z, h.autoTarget.x, h.autoTarget.z));
+      if (!keep) h.autoTarget = w.findZombieTarget(h, range);
     } else h.autoTarget = null;
   }
   if (!validTarget(h.autoTarget)) h.autoTarget = null;
 
-  let canShoot = !!h.weapon && !h.inVehicle;
+  let canShoot = h.ws.length > 0;
   let moving = false;
-  let shootTarget = h.autoTarget;
-  const baseSpeed = h.speed;
+  let forced = null, bombard = null;
+  const baseSpeed = unitSpeed(h);
 
+  if (h.static && !['idle', 'hold', 'attack', 'bombard', 'defend', 'guard'].includes(o.type)) { h.order = { type: 'hold', x: h.x, z: h.z }; }
   switch (o.type) {
     case 'idle':
     case 'hold':
@@ -95,7 +89,7 @@ export function updateControllable(w, h, dt) {
       break;
     }
     case 'attackMove': {
-      if (shootTarget) { h.vx = 0; h.vz = 0; }
+      if (h.autoTarget && !h.air) { h.vx = 0; h.vz = 0; }
       else {
         if (!h.path) w.setPath(h, o.x, o.z);
         const done = followPath(h, baseSpeed); moving = !done;
@@ -105,26 +99,39 @@ export function updateControllable(w, h, dt) {
     }
     case 'attack': {
       const t = o.target;
-      if (!validTarget(t)) { w.setIdle(h); break; }
-      const d = dist(h.x, h.z, t.x, t.z);
-      const inRange = d <= h.weapon.range * 0.92 && w.grid.los(h.x, h.z, t.x, t.z);
-      if (inRange) { h.vx = 0; h.vz = 0; shootTarget = t; }
+      if (!t || !t.alive || t.removed) { w.setIdle(h); break; }
+      forced = t;
+      const reach = t.kind === 'structure' ? Math.max(0, t.edgeDist(h.x, h.z)) : dist(h.x, h.z, t.x, t.z);
+      const effRange = t.kind === 'zombie' ? Math.max(range, 1) : Math.max(...h.ws.map((s) => (s.w.splash || t.kind === 'structure' ? s.w.range : 0)), 0);
+      if (effRange <= 0) { w.setIdle(h); break; }
+      const los = h.air || t.kind !== 'zombie' || w.grid.los(h.x, h.z, t.x, t.z);
+      if (reach <= effRange * 0.9 && los) { h.vx = 0; h.vz = 0; h.path = null; if (t.kind === 'zombie') h.autoTarget = t; }
       else {
+        if (h.static) { w.setIdle(h); break; }
         h.repathT -= dt;
         if (h.repathT <= 0 || !h.path) { h.repathT = 0.8; w.setPath(h, t.x, t.z); }
         moving = !followPath(h, baseSpeed);
-        if (d <= h.weapon.range && w.grid.los(h.x, h.z, t.x, t.z)) shootTarget = t;
+        if (t.kind === 'zombie' && reach <= range && los) h.autoTarget = t;
       }
+      break;
+    }
+    case 'bombard': {
+      h.vx = 0; h.vz = 0;
+      const hasIndirect = h.ws.some((s) => s.w.indirect && (s.ammo > 0 || s.reserve > 0));
+      if (!hasIndirect) { w.setIdle(h); break; }
+      bombard = o;
+      if (o.rounds !== undefined) { const fired = w.stats.shotsFired; if (o._last === undefined) o._last = fired; }
       break;
     }
     case 'defend':
     case 'guard': {
+      if (h.static) { h.vx = 0; h.vz = 0; break; }
       const leash = o.type === 'guard' ? o.r : 3;
-      const threat = w.findZombieNear(o.x, o.z, leash + (h.weapon ? h.weapon.range * 0.6 : 4));
+      const threat = w.findZombieNear(o.x, o.z, leash + (range ? range * 0.6 : 4));
       const dHome = dist(h.x, h.z, o.x, o.z);
-      if (threat && !shootTarget && dHome < leash) {
-        moving = !steerTo(h, threat.x, threat.z, baseSpeed, h.weapon.range * 0.8);
-      } else if (!threat && dHome > 0.8) {
+      if (threat && !h.autoTarget && dHome < leash && range) {
+        moving = !steerTo(h, threat.x, threat.z, baseSpeed, range * 0.8);
+      } else if (!threat && dHome > (h.isVehicle ? 2 : 0.8)) {
         if (!h.path) w.setPath(h, o.x, o.z);
         moving = !followPath(h, baseSpeed);
       } else if (dHome > leash + 1) {
@@ -137,7 +144,8 @@ export function updateControllable(w, h, dt) {
       const L = o.leader;
       if (!L || !L.alive || L.removed) { w.setIdle(h); break; }
       const d = dist(h.x, h.z, L.x, L.z);
-      if (d > 3.2) {
+      const gap = 2.6 + h.radius + L.radius;
+      if (d > gap) {
         h.repathT -= dt;
         if (h.repathT <= 0 || !h.path) { h.repathT = 0.7; w.setPath(h, L.x, L.z); }
         moving = !followPath(h, baseSpeed * (d > 8 ? 1.15 : 1));
@@ -145,25 +153,46 @@ export function updateControllable(w, h, dt) {
       break;
     }
     case 'retreat': {
-      canShoot = false;
-      const done = followPath(h, baseSpeed * 1.25);
+      canShoot = h.isVehicle;
+      const done = followPath(h, baseSpeed * (h.isVehicle ? 1 : 1.25));
       moving = !done;
       if (done) { h.order = { type: 'defend', x: o.x, z: o.z }; w.events.emit('orderChanged', { unit: h }); }
       else checkStuck(w, h, dt, o.x, o.z);
       break;
     }
+    case 'enter': {
+      const v = o.target;
+      if (!v || !v.alive || v.passengers.length >= v.seats) { if (v && v.alive && v.passengers.length >= v.seats) w.events.emit('vehicleFull', { unit: h, vehicle: v }); w.setIdle(h); break; }
+      if (v.air && v.type.lands) v.landReq = 2;
+      const reach = v.radius + (v.naval ? 3.2 : 1.6);
+      const d = dist(h.x, h.z, v.x, v.z);
+      if (d <= reach && (!v.air || v.alt < 1.2)) { w.board(h, v); break; }
+      if (d <= reach) { h.vx = 0; h.vz = 0; break; } // wait for the helicopter to land
+      h.repathT -= dt;
+      if (h.repathT <= 0 || !h.path) {
+        h.repathT = 1.0;
+        const p = v.naval ? (w.grid.nearestFree(v.x, v.z, false, 6) || v) : v;
+        w.setPath(h, p.x, p.z);
+      }
+      moving = !followPath(h, baseSpeed);
+      break;
+    }
     case 'repair': {
       const b = o.target;
+      const rate = h.type.repair || 22;
       if (!b || !b.alive || b.hp >= b.maxHp) { w.setIdle(h); break; }
-      const reach = Math.max(b.w, b.d) / 2 + 1.0;
+      const size = b.kind === 'barricade' ? Math.max(b.w, b.d) / 2 : b.kind === 'structure' ? (b.w ? Math.max(b.w, b.d) / 2 : b.radius) : b.radius;
+      const reach = size + h.radius + 1.0;
       if (dist(h.x, h.z, b.x, b.z) > reach) {
-        if (!h.path) w.setPath(h, b.x, b.z);
+        if (h.static) { w.setIdle(h); break; }
+        h.repathT -= dt;
+        if (!h.path || (b.isVehicle && h.repathT <= 0)) { h.repathT = 1; w.setPath(h, b.x, b.z); }
         moving = !followPath(h, baseSpeed);
         checkStuck(w, h, dt, b.x, b.z);
       } else {
-        h.vx = 0; h.vz = 0; h.path = null; canShoot = false; h.anim.build = 0.2;
-        h.yaw = lerpAngle(h.yaw, yawTo(b.x - h.x, b.z - h.z), Math.min(1, dt * 8));
-        b.hp = Math.min(b.maxHp, b.hp + 22 * dt);
+        h.vx = 0; h.vz = 0; h.path = null; canShoot = h.isVehicle; h.anim.build = 0.2;
+        if (!h.isVehicle) h.yaw = lerpAngle(h.yaw, yawTo(b.x - h.x, b.z - h.z), Math.min(1, dt * 8));
+        b.hp = Math.min(b.maxHp, b.hp + rate * dt);
         if (b.hp >= b.maxHp) { w.events.emit('repaired', { unit: h, barricade: b }); w.setIdle(h); }
       }
       break;
@@ -179,14 +208,46 @@ export function updateControllable(w, h, dt) {
   }
 
   // In barricade cells humans climb over slowly.
-  const ci = w.grid.indexAt(h.x, h.z);
-  if (ci >= 0 && w.grid.barricade[ci] !== 0 && !h.carrying) { h.vx *= 0.5; h.vz *= 0.5; }
-
-  if (moving && (h.vx || h.vz)) h.yaw = lerpAngle(h.yaw, yawTo(h.vx, h.vz), Math.min(1, dt * 10));
-  if (canShoot && shootTarget) {
-    if (!moving || (o.type !== 'haul' && o.type !== 'retreat')) shootAt(w, h, shootTarget, moving);
-    if (!moving) h.yaw = lerpAngle(h.yaw, yawTo(shootTarget.x - h.x, shootTarget.z - h.z), Math.min(1, dt * 14));
+  if (!h.isVehicle) {
+    const ci = w.grid.indexAt(h.x, h.z);
+    if (ci >= 0 && w.grid.barricade[ci] !== 0 && !h.carrying) { h.vx *= 0.5; h.vz *= 0.5; }
   }
+  if (h.isVehicle && moving && (h.vx || h.vz)) { h.fuel -= dt; if (h.fuel < 0) h.fuel = 0; }
+
+  const turnRate = h.isVehicle ? (h.air ? 3 : h.naval ? 1.6 : 2.6) : 10;
+  if (moving && (h.vx || h.vz)) h.yaw = lerpAngle(h.yaw, yawTo(h.vx, h.vz), Math.min(1, dt * turnRate));
+  if (canShoot) {
+    const shootWhileMoving = !(o.type === 'haul' || (o.type === 'retreat' && !h.isVehicle));
+    if (!moving || shootWhileMoving) fireControl(w, h, dt, { moving, direct: h.autoTarget, forced, bombard });
+    const t = h.autoTarget || forced;
+    if (!moving && t && !h.isVehicle) h.yaw = lerpAngle(h.yaw, yawTo(t.x - h.x, t.z - h.z), Math.min(1, dt * 14));
+    if (h.isVehicle && t) h.turretYaw = lerpAngle(h.turretYaw, yawTo(t.x - h.x, t.z - h.z), Math.min(1, dt * 6));
+    else if (h.isVehicle) h.turretYaw = lerpAngle(h.turretYaw, h.yaw, Math.min(1, dt * 2));
+  }
+  if (h.air) updateAltitude(h, dt, moving);
+}
+
+// Infantry inside a bunker fire through its embrasures; everyone else rides along.
+function updatePassenger(w, h, dt) {
+  const v = h.vehicle;
+  if (!v) { h.vx = 0; h.vz = 0; return; } // scripted (e.g. riding in on a cutscene truck)
+  if (!v.alive) { h.inVehicle = false; h.vehicle = null; return; }
+  h.x = v.x; h.z = v.z; h.vx = 0; h.vz = 0;
+  if (!v.type.garrisonFire || !h.ws.length) return;
+  h.scanT -= dt;
+  const range = maxDirectRange(h) + 2;
+  if (h.scanT <= 0) { h.scanT = 0.25 + w.rng.next() * 0.1; h.autoTarget = range > 2 ? w.findZombieTarget(v, range) : null; }
+  if (!validTarget(h.autoTarget)) h.autoTarget = null;
+  if (h.autoTarget) fireControl(w, h, dt, { moving: false, direct: h.autoTarget, ox: v.x, oz: v.z });
+}
+
+function updateAltitude(h, dt, moving) {
+  const cruise = h.type.alt || 10;
+  if (h.landReq > 0) h.landReq -= dt;
+  let goal = moving ? cruise : cruise * 0.8;
+  if (h.type.lands && !moving && (h.landReq > 0 || h.wantUnload)) goal = 0;
+  h.altGoal = goal;
+  h.alt += Math.max(-4 * dt, Math.min(4 * dt, goal - h.alt));
 }
 
 function updateHaul(w, h, dt, o) {
@@ -227,14 +288,14 @@ function updateHaul(w, h, dt, o) {
 
 function updateBuild(w, h, dt, o) {
   if (o.phase === 'go') {
-    if (dist(h.x, h.z, o.tx, o.tz) < 1.8) { o.phase = 'build'; o.t = PROPS[o.propId].buildTime || 2.5; h.path = null; h.vx = 0; h.vz = 0; return true; }
+    if (dist(h.x, h.z, o.tx, o.tz) < 1.8 + (h.isVehicle ? h.radius + 1 : 0)) { o.phase = 'build'; o.t = (PROPS[o.propId].buildTime || 2.5) / (h.isVehicle ? 2.5 : h.type.builder ? 1.4 : 1); h.path = null; h.vx = 0; h.vz = 0; return true; }
     if (!h.path) w.setPath(h, o.tx, o.tz);
     followPath(h, h.speed);
     checkStuck(w, h, dt, o.tx, o.tz);
     return true;
   }
   h.vx = 0; h.vz = 0; h.anim.build = 0.2;
-  h.yaw = lerpAngle(h.yaw, yawTo(o.tx - h.x, o.tz - h.z), Math.min(1, dt * 8));
+  if (!h.isVehicle) h.yaw = lerpAngle(h.yaw, yawTo(o.tx - h.x, o.tz - h.z), Math.min(1, dt * 8));
   o.t -= dt;
   if (o.t <= 0) {
     o.kitUsed = true;
@@ -242,5 +303,38 @@ function updateBuild(w, h, dt, o) {
     w.events.emit('barrierBuilt', { unit: h, barricade: b });
     w.setIdle(h);
   }
+  return false;
+}
+
+// Mission-driven vehicles (escorted convoys, supply boats): drive the route, stop when the road ahead
+// is blocked by the infected, fire any mounted weapons, report arrival.
+export function updateConvoy(w, h, dt) {
+  tickWeapons(h, dt);
+  if (h.noiseT > 0) h.noiseT -= dt;
+  h.scanT -= dt;
+  const range = maxDirectRange(h);
+  if (h.scanT <= 0) { h.scanT = 0.3; h.autoTarget = range ? w.findZombieTarget(h, range) : null; h.blockedAhead = threatAhead(w, h); }
+  if (!validTarget(h.autoTarget)) h.autoTarget = null;
+  let moving = false;
+  if (h.convoyGo && !h.arrived && h.route && h.routeIdx < h.route.length) {
+    if (h.blockedAhead) { h.vx = 0; h.vz = 0; h.waitT = (h.waitT || 0) + dt; }
+    else {
+      h.waitT = 0;
+      const p = h.route[h.routeIdx];
+      if (!h.path) { w.setPath(h, p.x, p.z); if (!h.path) h.path = [p]; }
+      const done = followPath(h, h.speed * (h.convoySpeed || 1));
+      moving = !done;
+      if (done) { h.routeIdx++; h.path = null; if (h.routeIdx >= h.route.length) { h.arrived = true; w.events.emit('convoyArrived', { unit: h }); } }
+      else checkStuck(w, h, dt, p.x, p.z);
+    }
+  } else { h.vx = 0; h.vz = 0; }
+  if (moving && (h.vx || h.vz)) h.yaw = lerpAngle(h.yaw, yawTo(h.vx, h.vz), Math.min(1, dt * 2.2));
+  if (h.ws.length) fireControl(w, h, dt, { moving, direct: h.autoTarget });
+  if (h.autoTarget) h.turretYaw = lerpAngle(h.turretYaw, yawTo(h.autoTarget.x - h.x, h.autoTarget.z - h.z), Math.min(1, dt * 6));
+}
+function threatAhead(w, h) {
+  const fx = Math.sin(h.yaw), fz = Math.cos(h.yaw);
+  const list = w.zHash.query(h.x + fx * 5, h.z + fz * 5, 5.5, w._convTmp || (w._convTmp = []));
+  for (const z of list) if (z.alive && z.state !== 'rising' && ((z.x - h.x) * fx + (z.z - h.z) * fz) > 0) return true;
   return false;
 }

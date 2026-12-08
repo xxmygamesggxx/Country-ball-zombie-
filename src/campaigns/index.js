@@ -1,12 +1,19 @@
-// Campaign registry: the full worldwide arc (~100 campaigns). Phase 1 ships Campaign 1; every other
-// entry is data only, so new campaigns plug in by adding a module with { META, createMap, Mission }.
+// Campaign registry: the full worldwide arc — 101 missions in 9 chapters. The Scandinavia chapter
+// (#1–#18) is playable; every other entry is data only, so new campaigns plug in by adding a module with
+// { META, createMap, Mission } (hand-written) or { META, createMap, DEF } (Operation engine).
 import * as C01 from './norway/c01_first_response.js';
+import { NORWAY_OPS } from './norway/operations.js';
+import { SWEDEN_OPS } from './sweden/operations.js';
+import { DENMARK_OPS } from './denmark/operations.js';
+import { FINLAND_OPS, ICELAND_OPS } from './finland/operations.js';
+import { makeOperation } from '../mission/Operation.js';
 
 const R = (region, country, titles) => titles.map((t) => ({ region, country, title: t[0], location: t[1] }));
 
 const PLAN = [
   ...R('Scandinavia — Patient Zero', 'norway', [['First Response', 'Oslo'], ['Blackfrost', 'Finnmark'], ['Harbour Evacuation', 'Bergen'], ['The Trondheim Line', 'Trondheim'], ['Fjord Convoy', 'Sognefjord'], ['Seed Vault', 'Svalbard']]),
   ...R('Scandinavia — Patient Zero', 'sweden', [['Bridges of Stockholm', 'Stockholm'], ['Port of No Return', 'Gothenburg'], ['Deep Mine', 'Kiruna'], ['Island Fortress', 'Gotland']]),
+  ...R('Scandinavia — Patient Zero', 'denmark', [['Z-Day', 'Northern Denmark']]),
   ...R('Scandinavia — Patient Zero', 'denmark', [['Canal Siege', 'Copenhagen'], ['The Great Belt', 'Funen'], ['Jutland Retreat', 'Aarhus']]),
   ...R('Scandinavia — Patient Zero', 'finland', [['Winter Capital', 'Helsinki'], ['Lapland Rangers', 'Rovaniemi'], ['Archipelago', 'Åland']]),
   ...R('Scandinavia — Patient Zero', 'iceland', [['Airlift', 'Reykjavík']]),
@@ -44,12 +51,23 @@ const PLAN = [
   ...R('Global Alliance — Endgame', 'allied', [['North Atlantic Convoy', 'Atlantic'], ['Strait of Gibraltar', 'Mediterranean'], ['Suez Line', 'Egypt'], ['Siberian Front', 'Siberia'], ['Ice Station', 'Antarctica'], ['Return to Blackfrost', 'Finnmark'], ['The Source', 'Arctic Ice Shelf'], ['Last Stand', 'Oslo'], ['The Last Revival', 'Worldwide']]),
 ];
 
-export const CAMPAIGNS = PLAN.map((p, i) => ({ number: i + 1, id: `c${String(i + 1).padStart(3, '0')}`, ...p, status: 'planned' }));
+export const CHAPTERS = [...new Set(PLAN.map((p) => p.region))];
+export const CAMPAIGNS = PLAN.map((p, i) => ({ number: i + 1, id: `c${String(i + 1).padStart(3, '0')}`, chapter: CHAPTERS.indexOf(p.region) + 1, ...p, status: 'planned' }));
 
-// Playable campaign modules (Phase 1)
-const MODULES = { 1: { META: C01.META, createMap: C01.createMap, Mission: C01.FirstResponse } };
-CAMPAIGNS[0].status = 'available';
-CAMPAIGNS[0].title = C01.META.title;
+// Playable campaign modules
+const MODULES = {
+  1: { META: { ...C01.META, allies: [], difficulty: 1, story: C01.META.briefing }, createMap: C01.createMap, Mission: C01.FirstResponse, legacy: true },
+};
+for (const op of [...NORWAY_OPS, ...SWEDEN_OPS, ...DENMARK_OPS, ...FINLAND_OPS, ...ICELAND_OPS]) {
+  const n = op.META.number;
+  if (CAMPAIGNS[n - 1].title !== op.META.title) throw new Error(`Campaign #${n} is ${CAMPAIGNS[n - 1].title}, module says ${op.META.title}`);
+  MODULES[n] = { META: op.META, createMap: op.createMap, DEF: op.DEF, Mission: makeOperation({ ...op.DEF, meta: op.META }) };
+}
+for (const [n, m] of Object.entries(MODULES)) {
+  const c = CAMPAIGNS[n - 1];
+  Object.assign(c, { status: 'available', difficulty: m.META.difficulty ?? 3, allies: m.META.allies || [], location: m.META.location || c.location, special: !!m.META.special, alone: !!m.META.alone });
+}
 
 export function getCampaign(n) { return MODULES[n] ? { ...CAMPAIGNS[n - 1], ...MODULES[n] } : null; }
 export function isPlayable(n) { return !!MODULES[n]; }
+export function chapterOf(n) { return CAMPAIGNS[n - 1]?.region; }

@@ -1,8 +1,9 @@
 // Zombie behaviour: wander → detect (sight / noise) → chase via flow field → bite / break barricades.
 import { dist, yawTo, lerpAngle } from '../core/math.js';
 import { steerTo } from './HumanAI.js';
+import { isPrey } from './World.js';
 
-function preyValid(p) { return p && p.alive && !p.removed && !p.hidden && !p.inVehicle; }
+function preyValid(p) { return p && isPrey(p); }
 
 export function updateZombie(w, z, dt) {
   if (z.state === 'rising') {
@@ -38,8 +39,8 @@ export function updateZombie(w, z, dt) {
   }
   // Structures (e.g. shelter doors)
   for (const s of w.structures) {
-    if (!s.alive) continue;
-    if (dist(z.x, z.z, s.x, s.z) < s.radius + z.radius + 0.4) {
+    if (!s.alive || s.invulnerable || s.ignoreZ) continue;
+    if (s.edgeDist(z.x, z.z) < z.radius + 0.45) {
       z.vx = 0; z.vz = 0; z.aggro = true;
       z.yaw = lerpAngle(z.yaw, yawTo(s.x - z.x, s.z - z.z), Math.min(1, dt * 8));
       if (z.cooldown <= 0) { z.cooldown = z.attackCd; z.anim.attack = 0.35; w.damageStructure(s, z.barricadeDmg, z); }
@@ -47,7 +48,7 @@ export function updateZombie(w, z, dt) {
     }
   }
 
-  if (!z.aggro) { wander(w, z, dt); return; }
+  if (!z.aggro && !z.goal) { wander(w, z, dt); return; }
 
   // Direct chase when close with an unobstructed line (ignores the grid quantisation).
   if (prey) {
@@ -61,8 +62,10 @@ export function updateZombie(w, z, dt) {
 
   const g = w.grid;
   const step = w.field.bestStep(z.x, z.z);
-  if (step < 0) {
-    if (prey) steerTo(z, prey.x, prey.z, sp); else wander(w, z, dt, 0.6);
+  if (step < 0 || (z.goal && w.field.dist[g.indexAt(z.x, z.z)] === Infinity)) {
+    if (prey) steerTo(z, prey.x, prey.z, sp);
+    else if (z.goal) { if (steerTo(z, z.goal.x, z.goal.z, sp, 2)) z.goal = null; }
+    else wander(w, z, dt, 0.6);
     face(z, dt);
     return;
   }
