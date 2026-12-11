@@ -6,7 +6,10 @@ import { CutscenePlayer } from './cutscenes/CutscenePlayer.js';
 import { OPENING } from './cutscenes/Opening.js';
 import { Session } from './game/Session.js';
 import { World } from './sim/World.js';
-import { CAMPAIGNS, getCampaign } from './campaigns/index.js';
+import { CAMPAIGNS, CHAPTERS, getCampaign, isPlayable } from './campaigns/index.js';
+import { missionIntro, missionOutro } from './cutscenes/MissionCinematics.js';
+import { HUMAN_TYPES, VEHICLE_NAMES } from './data/units.js';
+import { countryName } from './data/countries.js';
 import { flagDataURL } from './view/Textures.js';
 import { OBJ } from './mission/Mission.js';
 
@@ -27,7 +30,10 @@ class App {
     if (params.has('admin')) this.settings.admin = true;
     if (params.get('quality')) this.settings.quality = params.get('quality');
     if (params.get('difficulty')) this.settings.difficulty = params.get('difficulty');
-    this.progress = store.load('tlr.progress', { stars: {}, storySeen: false });
+    this.progress = store.load('tlr.progress', { stars: {}, done: {}, storySeen: false, current: 1 });
+    this.progress.done ||= {};
+    // saves from before the Scandinavia update: any stars on campaign 1 mean it was completed
+    if (this.progress.stars.c001 && !this.progress.done.c001) this.progress.done.c001 = true;
     this.renderer = new Renderer($('#stage'), { quality: this.settings.quality });
     this.audio = audio;
     this.player = new CutscenePlayer(this);
@@ -35,6 +41,7 @@ class App {
     this.mode = 'title';
     this.fps = 60; this._fpsAcc = 0; this._fpsN = 0;
     this.campaign = getCampaign(1);
+    this.titleCampaign = this.campaign;
     this.bindUI();
     this.applySettings();
     this.last = performance.now();
@@ -49,18 +56,23 @@ class App {
     window.addEventListener('keydown', unlock, { once: true });
     $$('img[data-flag]').forEach((i) => (i.src = flagDataURL(i.dataset.flag, 66, 48)));
     $('#btn-new').onclick = () => { this.click(); this.startStory(); };
-    $('#btn-continue').onclick = () => { this.click(); this.startMission(); };
+    $('#btn-continue').onclick = () => { this.click(); this.showBriefing(this.nextMissionNumber()); };
     $('#btn-campaigns').onclick = () => { this.click(); this.showCampaigns(); };
     $('#btn-settings').onclick = () => { this.click(); this.openScreen('settings', this.screen); };
     $('#btn-howto').onclick = () => { this.click(); this.openScreen('howto', this.screen); };
     $$('.screen .back').forEach((b) => (b.onclick = () => { this.click(); this.back(); }));
     $('#btn-resume').onclick = () => { this.click(); this.closePause(); };
-    $('#btn-restart').onclick = () => { this.click(); this.closeScreens(); this.startMission(); };
+    $('#btn-restart').onclick = () => { this.click(); this.closeScreens(); this.startMission(this.campaign.number, { skipIntro: true }); };
     $('#btn-pause-settings').onclick = () => { this.click(); this.openScreen('settings', 'pause'); };
     $('#btn-pause-howto').onclick = () => { this.click(); this.openScreen('howto', 'pause'); };
     $('#btn-quit').onclick = () => { this.click(); this.toTitle(); };
-    $('#btn-db-retry').onclick = () => { this.click(); this.closeScreens(); this.startMission(); };
-    $('#btn-db-map').onclick = () => { this.click(); this.toTitle(); this.showCampaigns(); };
+    $('#btn-db-retry').onclick = () => { this.click(); this.closeScreens(); this.startMission(this.campaign.number, { skipIntro: true }); };
+    $('#btn-db-next').onclick = () => { this.click(); const n = this.campaign.number + 1; this.toTitle(false).then(() => this.showBriefing(n)); };
+    $('#btn-br-start').onclick = () => {
+      this.click(); const n = this.briefingN;
+      if (n === 1 && !this.progress.storySeen) { this.campaign = getCampaign(1); this.startStory(); } else this.startMission(n);
+    };
+    $('#btn-db-map').onclick = () => { this.click(); this.toTitle().then(() => this.showCampaigns()); };
     // settings controls
     const S = this.settings;
     const bind = (id, key, kind = 'value') => {
@@ -101,6 +113,7 @@ class App {
     this.prevScreen = from; this.screen = name;
   }
   back() {
+    if (this.screen === 'briefing') return this.showCampaigns();
     const to = this.prevScreen || (this.mode === 'mission' ? 'pause' : 'title');
     this.openScreen(to, to === 'pause' ? null : null);
   }
@@ -113,19 +126,58 @@ class App {
   }
   closePause() { this.closeScreens(); if (this.session) this.session.paused = false; }
 
+  isUnlocked(n) {
+    if (!isPlayable(n)) return false;
+    if (n === 1 || params.has('unlock') || this.settings.admin) return true;
+    return !!this.progress.done[CAMPAIGNS[n - 2].id];
+  }
+  nextMissionNumber() {
+    for (const c of CAMPAIGNS) if (isPlayable(c.number) && !this.progress.done[c.id]) return c.number;
+    return 1;
+  }
   showCampaigns() {
     const grid = $('#campaign-grid'); grid.innerHTML = '';
     let region = '';
+    const next = this.nextMissionNumber();
     for (const c of CAMPAIGNS) {
-      if (c.region !== region) { region = c.region; const h = document.createElement('div'); h.className = 'cg-region'; h.textContent = region.toUpperCase(); grid.appendChild(h); }
+      if (c.region !== region) { region = c.region; const h = document.createElement('div'); h.className = 'cg-region'; h.textContent = `CHAPTER ${CHAPTERS.indexOf(region) + 1} · ${region.toUpperCase()}`; grid.appendChild(h); }
       const el = document.createElement('div');
-      el.className = `cg ${c.status === 'available' ? 'available' : 'locked'}`;
+      const playable = isPlayable(c.number), open = this.isUnlocked(c.number), done = !!this.progress.done[c.id];
+      const status = !playable ? 'planned' : done ? 'completed' : open ? 'available' : 'locked';
+      el.className = `cg ${status === 'available' || status === 'completed' ? 'available' : 'locked'}${done ? ' done' : ''}${c.number === next && open ? ' next' : ''}${c.special ? ' special' : ''}`;
+      el.dataset.n = c.number; el.dataset.status = status;
       const stars = this.progress.stars[c.id] || 0;
-      el.innerHTML = `<img src="${flagDataURL(c.country)}" alt=""><div><div class="n">#${c.number} · ${c.location}</div><div class="t">${c.title}</div>${c.status === 'available' ? `<div class="stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>` : '<div class="n">🔒 planned</div>'}</div>`;
-      if (c.status === 'available') el.onclick = () => { this.click(); this.progress.storySeen ? this.startMission() : this.startStory(); };
+      const allies = (c.allies || []).map((a) => `<img src="${flagDataURL(a, 22, 16)}" title="${countryName(a)}" alt="">`).join('');
+      const diff = playable ? '☠'.repeat(c.difficulty || 1) : '';
+      const label = { planned: '🔒 planned', locked: '🔒 locked', available: '▶ available', completed: '✔ completed' }[status];
+      el.innerHTML = `${c.special ? '<span class="badge">SPECIAL</span>' : ''}<img src="${flagDataURL(c.country)}" alt=""><div><div class="n">#${c.number} · ${c.location}</div><div class="t">${c.title}</div>`
+        + (playable ? `<div class="al">${allies}${c.alone ? '<span class="n">alone</span>' : ''}</div><div class="d">${diff}</div><div class="stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)} <span class="n">${label}</span></div>` : `<div class="n">${label}</div>`) + '</div>';
+      if (status === 'available' || status === 'completed') el.onclick = () => { this.click(); this.showBriefing(c.number); };
       grid.appendChild(el);
     }
     this.openScreen('campaigns', 'title');
+    grid.querySelector('.cg.next')?.scrollIntoView?.({ block: 'center' });
+  }
+  showBriefing(n) {
+    const c = getCampaign(n); if (!c) return;
+    this.briefingN = n;
+    const M = c.META;
+    $('#br-flag').src = flagDataURL(c.country, 66, 48);
+    $('#br-num').textContent = `MISSION ${n} OF 101 · CHAPTER ${c.chapter} — ${c.region.toUpperCase()}`;
+    $('#br-title').textContent = c.title.toUpperCase();
+    $('#br-loc').textContent = `${M.location || c.location}${M.faction ? ' · ' + M.faction : ''}`;
+    $('#br-diff').textContent = '☠'.repeat(c.difficulty || 1);
+    $('#br-story').textContent = M.story || M.briefing || '';
+    const forces = c.DEF ? c.DEF.forces : [{ country: 'norway', total: 8, units: [['police_car', 2], ['police_van', 1]], legacy: true }];
+    const byC = new Map();
+    for (const f of forces) { const g = byC.get(f.country) || { total: 0, units: [] }; g.total += f.total; g.units.push(...(f.units || [])); byC.set(f.country, g); }
+    $('#br-forces').innerHTML = [...byC.entries()].map(([k, g]) => {
+      const veh = g.units.map(([t, nn]) => `${nn}× ${VEHICLE_NAMES[k]?.[t] || HUMAN_TYPES[t]?.label || t.replace(/_/g, ' ')}`).join(', ');
+      return `<li><img src="${flagDataURL(k, 40, 28)}" alt=""><b>${countryName(k)}</b> — ${g.total} ${c.legacy ? 'police officers' : 'personnel'}${veh ? `<br><small class="muted">${veh}</small>` : ''}</li>`;
+    }).join('') + (c.alone ? '<li class="muted">No allied support. Iceland is on its own.</li>' : '');
+    const objs = c.DEF ? c.DEF.objectives.filter((o) => !o.hidden && o.primary !== false && !o.optional) : [];
+    $('#br-obj').innerHTML = (objs.length ? objs.map((o) => `<li>${o.text}</li>`) : ['Respond to the disturbance at Karl Johans gate', 'Rescue civilians and seal the streets around Eidsvolls plass', 'Hold until the army arrives']).map((x) => (x.startsWith('<li>') ? x : `<li>${x}</li>`)).join('');
+    this.openScreen('briefing', 'campaigns');
   }
 
   // ---------------------------------------------------------------- helpers used by sessions / cutscenes
@@ -178,6 +230,7 @@ class App {
 
   // ---------------------------------------------------------------- flow
   async startStory() {
+    this.campaign = getCampaign(1);
     this.closeScreens();
     this.stopTitle();
     this.mode = 'cutscene';
@@ -207,18 +260,41 @@ class App {
     this.beginGameplay();
   }
 
-  async startMission() {
+  async startMission(n = this.campaign?.number || 1, { skipIntro = false } = {}) {
+    this.campaign = getCampaign(n) || getCampaign(1);
+    const c = this.campaign;
+    this.progress.current = c.number; store.save('tlr.progress', this.progress);
     this.closeScreens();
     this.stopTitle();
     this.mode = 'loading';
     await this.fade(true, 0.4);
-    this.loading(true, 'Deploying Patrol 21…');
+    this.loading(true, c.legacy ? 'Deploying Patrol 21…' : `Deploying — Mission ${c.number}: ${c.title}…`);
     await new Promise((r) => setTimeout(r, 30));
     const s = this.newSession();
     this.prepareMission(s);
     s.rig.reset(); s.rig.snap();
     this.loading(false);
+    if (!c.legacy && !skipIntro && !params.has('nointro') && c.META.intro) {
+      this.mode = 'cutscene';
+      const r = await this.player.play(missionIntro(c, s), { app: this, audio: this.audio, session: s });
+      this.player.hide(); void r;
+      s.rig.reset(); s.rig.snap();
+    }
     this.beginGameplay();
+  }
+
+  // Victory cinematic (missions 2–18), then the debrief.
+  async playOutro(session, result) {
+    const c = this.campaign;
+    if (session !== this.session || c.legacy || !c.META.outro || params.has('nointro')) return this.showDebrief(session, result);
+    this.mode = 'cutscene';
+    $('#hud').classList.add('hidden');
+    await this.fade(true, 0.6);
+    await this.player.play(missionOutro(c, session), { app: this, audio: this.audio, session });
+    this.player.hide();
+    this.mode = 'debrief';
+    this.fade(false, 0.5);
+    this.showDebrief(session, result);
   }
 
   beginGameplay() {
@@ -237,8 +313,9 @@ class App {
     this.mode = 'debrief';
     const win = result.status === 'victory';
     const c = this.campaign;
-    if (win) { const prev = this.progress.stars[c.id] || 0; this.progress.stars[c.id] = Math.max(prev, result.stars); store.save('tlr.progress', this.progress); }
-    $('#db-title').textContent = win ? 'DISTRICT SECURED' : 'MISSION FAILED';
+    if (win) { const prev = this.progress.stars[c.id] || 0; this.progress.stars[c.id] = Math.max(prev, result.stars); this.progress.done[c.id] = true; store.save('tlr.progress', this.progress); }
+    $('#db-title').textContent = win ? (c.legacy ? 'DISTRICT SECURED' : `${c.title.toUpperCase()} — MISSION ACCOMPLISHED`) : 'MISSION FAILED';
+    $('#btn-db-next').classList.toggle('hidden', !(win && isPlayable(c.number + 1)));
     $('#db-title').style.color = win ? 'var(--green)' : 'var(--red)';
     $('#db-reason').textContent = result.reason || '';
     $('#db-stars').textContent = win ? '★'.repeat(result.stars) + '☆'.repeat(3 - result.stars) : '';
@@ -246,7 +323,8 @@ class App {
     const mm = Math.floor((st.time || 0) / 60), ss = Math.floor((st.time || 0) % 60);
     const rows = [
       ['Civilians rescued', `${st.rescued ?? 0} / ${st.civTotal ?? 0}`], ['Civilians lost', st.civiliansLost ?? 0],
-      ['Officers surviving', `${st.officersAlive ?? 0} / ${st.officersTotal ?? 8}`], ['Infected neutralised', st.zombiesKilled ?? 0],
+      [st.personnel ? 'Personnel surviving' : 'Officers surviving', `${st.officersAlive ?? 0} / ${st.officersTotal ?? 8}`], ['Infected neutralised', (st.zombiesKilled ?? 0).toLocaleString('en')],
+      ...(st.personnel ? [['Vehicles lost', st.vehiclesLost ?? 0]] : []),
       ['Infected who rose again', st.converted ?? 0], ['Mission time', `${mm}:${String(ss).padStart(2, '0')}`], ['Score', st.score ?? 0], ['Difficulty', session.difficulty],
     ];
     $('#db-stats').innerHTML = rows.map(([k, v]) => `<div>${k}<span>${v}</span></div>`).join('');
@@ -255,7 +333,7 @@ class App {
     this.openScreen('debrief');
   }
 
-  async toTitle() {
+  async toTitle(fadeIn = true) {
     this.closeScreens();
     await this.fade(true, 0.4);
     this.disposeSession();
@@ -264,13 +342,13 @@ class App {
     this.mode = 'title';
     this.openScreen('title');
     this.startTitle();
-    this.fade(false, 0.8);
+    this.fade(false, fadeIn ? 0.8 : 0.4);
   }
 
   // ---------------------------------------------------------------- title background: live Oslo outbreak
   startTitle() {
     if (this.titleSession) return;
-    const s = new Session(this, { campaign: this.campaign, difficulty: 'normal', seed: 3 });
+    const s = new Session(this, { campaign: this.titleCampaign, difficulty: 'normal', seed: 3 });
     const w = s.world;
     w.diff = { ...w.diff, infectChance: 0 };
     for (let i = 0; i < 26; i++) { const p = w.grid.nearestFree(w.rng.float(-60, 60), w.rng.float(-5, 5), true); if (p) w.spawnZombie(i % 9 === 0 ? 'runner' : 'walker', p.x, p.z, {}); }
@@ -312,7 +390,8 @@ class App {
 
   boot() {
     $('#loading').classList.add('hidden');
-    if (params.has('mission') || params.has('skip')) return this.startMission();
+    if (params.has('mission') || params.has('skip')) return this.startMission(+params.get('mission') || 1);
+    if (params.has('briefing')) { this.openScreen('title'); this.startTitle(); this.fade(false, 0.3); return this.showBriefing(+params.get('briefing') || 1); }
     if (params.has('story')) return this.startStory();
     this.openScreen('title');
     this.startTitle();

@@ -32,8 +32,62 @@ try {
   await page.screenshot({ path: `${OUT}/title.png` });
   check('Title screen with live background', await page.isVisible('#screen-title'));
   await page.click('#btn-campaigns');
-  check('Campaign map lists 100 campaigns', (await page.$$('#campaign-grid .cg')).length === 100);
+  check('Campaign map lists 101 campaigns', (await page.$$('#campaign-grid .cg')).length === 101);
+  check('9 chapters', (await page.$$('#campaign-grid .cg-region')).length === 9);
+  const grid = await page.evaluate(() => [...document.querySelectorAll('#campaign-grid .cg')].slice(0, 19).map((e) => ({ n: +e.dataset.n, s: e.dataset.status, t: e.querySelector('.t').textContent })));
+  check('Z-Day is #11, after Island Fortress', grid[9].t === 'Island Fortress' && grid[10].t === 'Z-Day' && grid[11].t === 'Canal Siege');
+  check('Mission 1 available, 2–18 locked on a fresh save', grid[0].s === 'available' && grid.slice(1, 18).every((g) => g.s === 'locked') && grid[18].s === 'planned');
   await page.screenshot({ path: `${OUT}/campaigns.png` });
+  await page.close();
+
+  console.log('— Briefings');
+  page = await open('quality=low&unlock=1');
+  await page.waitForFunction(() => window.__game?.titleSession, null, { timeout: 30000 });
+  await page.click('#btn-campaigns');
+  check('?unlock=1 opens all 18 Scandinavia missions', (await page.$$('#campaign-grid .cg.available')).length === 18);
+  await page.click('#campaign-grid .cg[data-n="11"]');
+  check('Z-Day briefing', await page.isVisible('#screen-briefing') && (await page.textContent('#br-title')) === 'Z-DAY');
+  const forces = await page.textContent('#br-forces');
+  check('Z-Day forces: Denmark 300, Norway 200, Germany 250', /Denmark — 300/.test(forces) && /Norway — 200/.test(forces) && /Germany — 250/.test(forces), forces.slice(0, 120));
+  await page.screenshot({ path: `${OUT}/briefing-zday.png` });
+  await page.click('#screen-briefing .back');
+  await page.click('#campaign-grid .cg[data-n="18"]');
+  check('Iceland briefing says alone', /on its own/.test(await page.textContent('#br-forces')));
+  await page.close();
+
+  console.log('— Scandinavia missions 2–18');
+  const EXPECT = { 2: { norway: 80 }, 3: { norway: 100 }, 4: { norway: 120, sweden: 40 }, 5: { norway: 150, sweden: 50 }, 6: { norway: 100, sweden: 30 }, 7: { sweden: 120, norway: 40, finland: 30 }, 8: { sweden: 150, norway: 50, finland: 40 }, 9: { sweden: 90, norway: 30, finland: 20 }, 10: { sweden: 130, norway: 40, finland: 30 }, 11: { denmark: 300, norway: 200, germany: 250 }, 12: { denmark: 120, germany: 80, norway: 30 }, 13: { denmark: 150, germany: 100, norway: 40 }, 14: { denmark: 100, germany: 70, norway: 30 }, 15: { finland: 140, sweden: 40, norway: 30 }, 16: { finland: 100, sweden: 30, norway: 25 }, 17: { finland: 80, sweden: 25, norway: 20 }, 18: { iceland: 60 } };
+  for (let n = 2; n <= 18; n++) {
+    page = await open(`mission=${n}&quality=low&nointro`);
+    await page.waitForFunction(() => window.__game?.mode === 'mission', null, { timeout: 60000 });
+    await wait(1200);
+    const r = await page.evaluate(() => {
+      const s = __game.session, m = s.mission, per = {};
+      for (const c of new Set(s.world.humans.filter((h) => h.controllable).map((h) => h.country))) per[c] = m.personnel(c);
+      return { per, title: document.querySelector('#mission-name').textContent, flag: s.campaign.country, fac: document.querySelectorAll('#factions .fac').length, objs: m.objectives.length };
+    });
+    const exp = EXPECT[n];
+    const ok = Object.keys(exp).length === Object.keys(r.per).length && Object.entries(exp).every(([c, v]) => r.per[c] === v);
+    check(`#${n} ${r.title.split('— ')[1]}: forces ${JSON.stringify(r.per)}`, ok && r.fac === Object.keys(exp).length && r.objs >= 6);
+    if (n === 11 || n === 18 || n === 9) await page.screenshot({ path: `${OUT}/mission-${n}.png` });
+    await page.close();
+  }
+
+  console.log('— Victory flow (outro → debrief → next mission)');
+  page = await open('mission=2&quality=low');
+  await page.waitForFunction(() => window.__game?.player.active, null, { timeout: 60000 });
+  check('Mission intro cinematic plays', await page.evaluate(() => __game.player.active.script.id === 'intro-2'));
+  await page.evaluate(() => __game.player.skip());
+  await page.waitForFunction(() => window.__game?.mode === 'mission', null, { timeout: 60000 });
+  await page.evaluate(() => __game.session.admin('win'));
+  await page.waitForFunction(() => __game.player.active?.script.id === 'outro-2', null, { timeout: 15000 });
+  check('Victory outro cinematic plays', true);
+  await page.evaluate(() => __game.player.skip());
+  await page.waitForSelector('#screen-debrief:not(.hidden)', { timeout: 10000 });
+  check('Debrief offers the next mission', await page.isVisible('#btn-db-next') && /Personnel surviving/.test(await page.textContent('#db-stats')));
+  await page.click('#btn-db-next');
+  await page.waitForSelector('#screen-briefing:not(.hidden)', { timeout: 10000 });
+  check('Next mission briefing is #3 Harbour Evacuation', (await page.textContent('#br-title')) === 'HARBOUR EVACUATION');
   await page.close();
 
   console.log('— Mission');

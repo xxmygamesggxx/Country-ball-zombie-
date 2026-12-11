@@ -10,7 +10,7 @@ const MODE_TEXT = {
   pickProp: 'BARRICADE — click a car, dumpster, barrier or police vehicle to move it',
   placeProp: 'PLACE — click where it goes (T / ↻ rotates, Esc cancels). Green = valid',
   build: 'BUILD BARRIER — click where to build (T / ↻ rotates)',
-  repair: 'REPAIR — click a damaged barricade',
+  repair: 'REPAIR — click a damaged barricade or vehicle',
 };
 
 export class Input {
@@ -74,10 +74,11 @@ export class Input {
     let best = null, bd = radius * radius;
     for (const e of list) {
       if (!e.alive || e.inVehicle) continue;
-      const p = ov.project(e.x, 0.55 * (e.scale || 1), e.z, cam);
+      const p = ov.project(e.x, e.air ? e.alt + 1 : e.isVehicle ? 1.2 : 0.55 * (e.scale || 1), e.z, cam);
       if (!p) continue;
       const d = (p.x - sx) ** 2 + (p.y - sy) ** 2;
-      if (d < bd) { bd = d; best = e; }
+      const rr = e.isVehicle ? 1 + e.radius * 0.6 : 1;
+      if (d < bd * rr * rr) { bd = d / (rr * rr); best = e; }
     }
     return best;
   }
@@ -168,7 +169,7 @@ export class Input {
     const u = this.pickUnit(e.clientX, e.clientY);
     if (!u) return;
     const cam = this.s.renderer.camera;
-    const same = this.s.world.humans.filter((h) => h.controllable && h.typeId === u.typeId && this.s.overlay.project(h.x, 0.5, h.z, cam)?.on);
+    const same = this.s.world.humans.filter((h) => h.controllable && !h.inVehicle && h.typeId === u.typeId && h.country === u.country && this.s.overlay.project(h.x, 0.5, h.z, cam)?.on);
     this.s.setSelection(same);
   }
   showBox(p) {
@@ -182,8 +183,8 @@ export class Input {
     const x0 = Math.min(p.x0, p.x), x1 = Math.max(p.x0, p.x), y0 = Math.min(p.y0, p.y), y1 = Math.max(p.y0, p.y);
     const cam = this.s.renderer.camera, ov = this.s.overlay;
     const units = this.s.world.humans.filter((h) => {
-      if (!h.controllable || !h.alive) return false;
-      const q = ov.project(h.x, 0.5, h.z, cam);
+      if (!h.controllable || !h.alive || h.inVehicle) return false;
+      const q = ov.project(h.x, h.air ? h.alt : 0.5, h.z, cam);
       return q && q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1;
     });
     if (add) units.forEach((u) => this.s.selection.add(u)); else this.s.setSelection(units);
@@ -218,9 +219,16 @@ export class Input {
     const z = this.pickZombie(sx, sy, r);
     if (z) return s.commandAttack(z);
     const f = this.pickUnit(sx, sy, r);
+    const sel = s.selectedUnits();
+    if (f && f.isVehicle && f.seats > 0 && !s.selection.has(f) && sel.some((u) => !u.isVehicle)) return s.commandEnter(f);
+    if (f && f.isVehicle && f.hp < f.maxHp * 0.98 && !s.selection.has(f) && sel.some((u) => u.typeId === 'engineer' || u.type.repair)) return s.commandRepair(f);
     if (f && !s.selection.has(f)) return s.commandFollow(f);
     const gp = this.ground(sx, sy);
     if (!gp) return;
+    if (sel.length && sel.every((u) => u.ws?.some((w) => w.w.indirect) && u.static !== true && u.type.deployFire)) {
+      const near = sel.some((u) => Math.hypot(u.x - gp.x, u.z - gp.z) < 30);
+      if (!near) { s.commandBombard(gp.x, gp.z); return; }
+    }
     const b = this.pickProp(gp);
     if (b && b.hp < b.maxHp * 0.98 && (b.placedByPlayer || b.tag === 'fallback')) return s.commandRepair(b);
     if (b && b.movable && !b.carrier && !b.reserved) { this.prop = b; this.manualRot = false; this.ghostRot = b.yaw; return this.setMode('placeProp'); }
@@ -231,11 +239,20 @@ export class Input {
     const touch = [...this.pointers.values()].some((p) => p.type === 'touch');
     const r = touch ? 34 : 24;
     switch (this.mode) {
-      case 'attack': { const z = this.pickZombie(sx, sy, r); if (z) s.commandAttack(z); else if (gp) s.commandMove(gp.x, gp.z, true); break; }
+      case 'attack': {
+        const z = this.pickZombie(sx, sy, r);
+        if (z) s.commandAttack(z);
+        else if (gp) { if (s.selectedUnits().some((u) => u.ws?.some((w) => w.w.indirect))) s.commandBombard(gp.x, gp.z); else s.commandMove(gp.x, gp.z, true); }
+        break;
+      }
       case 'guard': if (gp) s.commandGuard(gp.x, gp.z); break;
       case 'move': if (gp) s.commandMove(gp.x, gp.z); break;
       case 'follow': { const f = this.pickUnit(sx, sy, r); if (!f) return s.app.audio.ui('error'); s.commandFollow(f); break; }
-      case 'repair': { const b = this.pickProp(gp); if (!b || b.hp >= b.maxHp) return s.app.audio.ui('error'); s.commandRepair(b); break; }
+      case 'repair': {
+        const v = this.pickUnit(sx, sy, r);
+        if (v && v.isVehicle && v.hp < v.maxHp) { s.commandRepair(v); break; }
+        const b = this.pickProp(gp); if (!b || b.hp >= b.maxHp) return s.app.audio.ui('error'); s.commandRepair(b); break;
+      }
       case 'pickProp': {
         const b = this.pickProp(gp);
         if (!b || !b.movable || b.carrier) { s.app.audio.ui('error'); s.hud.hint('Pick a movable object: police car, van, abandoned car, dumpster or road barrier.', 4); return; }
@@ -276,13 +293,15 @@ export class Input {
   commandButton(cmd) {
     const s = this.s;
     s.app.audio.init(); s.app.audio.ui('click');
-    const need = () => { if (!s.selectedUnits().length) { s.hud.hint('Select officers first (click, drag-box, or Tab for all).', 3); s.app.audio.ui('error'); return false; } return true; };
+    const need = () => { if (!s.selectedUnits().length) { s.hud.hint('Select units first (click, drag-box, or Tab for all).', 3); s.app.audio.ui('error'); return false; } return true; };
     switch (cmd) {
       case 'hold': case 'defend': case 'stop': case 'retreat': if (need()) s.commandSimple(cmd); break;
       case 'attack': case 'guard': case 'follow': case 'move': case 'repair': if (need()) this.setMode(this.mode === cmd ? null : cmd); break;
       case 'barricade': if (need()) this.setMode(this.mode === 'pickProp' || this.mode === 'placeProp' ? null : 'pickProp'); break;
       case 'build': if (need()) { if (s.world.resources.barrierKits <= 0) { s.hud.hint('No barrier kits left — use cars, dumpsters and vans instead.', 4); return; } this.manualRot = false; this.setMode(this.mode === 'build' ? null : 'build'); } break;
       case 'rotate': this.rotateGhost(Math.PI / 4); break;
+      case 'load': if (need()) s.commandLoad(); break;
+      case 'unload': if (need()) s.commandUnload(); break;
       case 'ready': s.beginDefense(); break;
     }
   }
@@ -331,7 +350,7 @@ export class Input {
       }
       return;
     }
-    const map = { f: 'attack', h: 'hold', v: 'defend', g: 'guard', y: 'follow', r: 'retreat', x: 'stop', b: 'barricade', n: 'build', j: 'repair', m: 'move', t: 'rotate' };
+    const map = { l: 'load', u: 'unload', f: 'attack', h: 'hold', v: 'defend', g: 'guard', y: 'follow', r: 'retreat', x: 'stop', b: 'barricade', n: 'build', j: 'repair', m: 'move', t: 'rotate' };
     if (map[k]) { this.commandButton(map[k]); return; }
     switch (k) {
       case 'tab': e.preventDefault(); this.selectAll(); break;
@@ -344,7 +363,7 @@ export class Input {
       case '-': s.setSpeed(Math.max(1, s.speed - 1)); break;
     }
   }
-  selectAll() { this.s.setSelection(this.s.world.humans.filter((h) => h.controllable && h.alive)); this.s.app.audio.ui('select'); }
+  selectAll() { this.s.setSelection(this.s.world.humans.filter((h) => h.controllable && h.alive && !h.inVehicle)); this.s.app.audio.ui('select'); }
 
   update(dt) {
     if (!this.enabled) return;

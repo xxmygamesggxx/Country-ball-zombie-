@@ -5,6 +5,7 @@ import { World } from '../sim/World.js';
 import { addLighting, Snowfall } from '../view/Renderer.js';
 import { CameraRig } from '../view/CameraRig.js';
 import { buildCity } from '../view/CityBuilder.js';
+import { buildOperationMap } from '../view/OperationBuilder.js';
 import { Effects } from '../view/Effects.js';
 import { WorldView } from '../view/WorldView.js';
 import { createArmyTruck } from '../view/PropFactory.js';
@@ -15,18 +16,39 @@ import { Minimap } from '../ui/Minimap.js';
 
 const SIM_DT = 1 / 30;
 
+// Lighting per operation theme: day/overcast for most, deep night for night maps, near-dark underground.
+function lightingFor(map) {
+  if (map.id === 'kiruna') return { sky: 0x8a8a96, ground: 0x2a2620, hemi: 0.42, sun: 0x9fb0c8, sunI: 0.35, fog: 0x07080a, fogDensity: 0.008, bg: 0x07080a };
+  if (map.night) return { sky: 0x8ea4d0, ground: 0x2a3140, hemi: 0.95, sun: 0xb8c8f0, sunI: 1.0, fog: 0x0e141e, fogDensity: 0.006, bg: 0x0b1018 };
+  if (map.theme === 'grass') return { sky: 0xb8c8dc, ground: 0x4a5a3a, hemi: 1.0, sun: 0xfff0d8, sunI: 1.6, fog: 0x8a98a8, fogDensity: 0.0035, bg: 0x8a98a8 };
+  if (map.theme === 'urban') return { sky: 0xa8b4c4, ground: 0x3a3f46, hemi: 0.95, sun: 0xf4ecdc, sunI: 1.35, fog: 0x6e7a88, fogDensity: 0.0045, bg: 0x6e7a88 };
+  return { sky: 0xc4d0e0, ground: 0x6a7480, hemi: 0.95, sun: 0xf0f4ff, sunI: 1.3, fog: 0xaeb8c4, fogDensity: 0.0045, bg: 0xaeb8c4 };
+}
+function homeView(map) {
+  const d = Object.values(map.deploy || {});
+  if (!d.length) return { x: 0, z: 0 };
+  return { x: d[0].x, z: d[0].z };
+}
+
 export class Session {
   constructor(app, { campaign, difficulty = 'normal', seed = 7 }) {
     this.app = app; this.renderer = app.renderer; this.audio = app.audio;
     this.campaign = campaign; this.difficulty = difficulty; this.seed = seed;
     this.map = campaign.createMap();
     this.scene = new THREE.Scene();
-    this.lights = addLighting(this.scene, { shadowSize: app.settings.quality === 'high' ? 2048 : 1024 });
+    const op = this.map.kind === 'operation';
+    this.lights = addLighting(this.scene, { shadowSize: app.settings.quality === 'high' ? 2048 : 1024, ...(op ? lightingFor(this.map) : {}) });
     if (app.settings.quality === 'low') this.lights.sun.castShadow = false;
-    this.city = buildCity(this.map, this.scene);
+    this.city = op ? buildOperationMap(this.map, this.scene) : buildCity(this.map, this.scene);
     this.effects = new Effects(this.scene);
-    this.snow = app.settings.quality === 'low' ? null : new Snowfall(this.scene, { count: app.settings.quality === 'high' ? 2400 : 1200 });
-    this.rig = new CameraRig(this.renderer.camera, { x: 0, z: 6, yaw: 0, pitch: 0.98, dist: 40, bounds: this.map.bounds });
+    const snowy = !op || this.map.theme === 'snow' || this.map.theme === 'arctic';
+    this.snow = app.settings.quality === 'low' || !snowy || this.map.id === 'kiruna' ? null : new Snowfall(this.scene, { count: app.settings.quality === 'high' ? 2400 : 1200 });
+    if (op) { // headlamp so night / underground maps stay readable around the camera focus
+      this.lamp = new THREE.PointLight(0xffe2b0, this.map.id === 'kiruna' ? 1.7 : this.map.night ? 0.8 : 0, 55, 0);
+      this.lamp.position.set(0, 14, 0); this.scene.add(this.lamp);
+    }
+    const home = op ? homeView(this.map) : { x: 0, z: 6 };
+    this.rig = new CameraRig(this.renderer.camera, { x: home.x, z: home.z, yaw: 0, pitch: 0.98, dist: op ? 52 : 40, bounds: this.map.bounds });
     this.selection = new Set();
     this.speed = 1; this.paused = false; this.time = 0; this.acc = 0; this.simMs = 0;
     this.cinematic = false; this.running = true;
@@ -85,17 +107,34 @@ export class Session {
     ev.on('humanInfected', ({ unit }) => { if (unit.controllable && !this._infHint) { this._infHint = true; hud.hint(`${unit.name} is infected (☣ timer). When it runs out they turn — move them away from the squad.`, 9); } });
     ev.on('civilianFound', () => au.ui('rescue'));
     ev.on('entranceSealed', () => au.ui('build'));
+    ev.on('hordeWave', ({ index, size }) => { hud.alert(`HORDE WAVE ${index + 1} / 12 — ${size.toLocaleString('en')} CONTACTS`, 3.5); au.ui('alert'); au.siren(true, 0.07); });
+    ev.on('hordePause', ({ t }) => { hud.alert(`WAVE BROKEN — ${Math.round(t)} s TO REPAIR AND REARM`, 3.5); au.siren(false); });
+    ev.on('stageStarted', () => au.ui('objective'));
+    ev.on('vehicleDestroyed', ({ unit }) => { if (unit.controllable) hud.hint(`${unit.name} destroyed — surviving crew bailed out.`, 5); });
+    ev.on('vehicleFull', () => hud.hint('That vehicle is full.', 3));
+    ev.on('cantUnload', () => hud.hint('No room to unload here — move to open ground (helicopters land first).', 4));
+    ev.on('flightDeparted', ({ planes }) => { hud.alert('AIRCRAFT DEPARTED', 2.5); void planes; });
+    ev.on('spanRepaired', () => { hud.alert('BRIDGE SPAN REPAIRED', 2.5); au.ui('build'); });
     ev.on('reinforcementsArrived', ({ units, groups }) => this.reinforcementVisuals(units, groups));
     ev.on('missionEnd', ({ result }) => {
       au.music(result.status === 'victory' ? 'victory' : 'dread');
       au.siren(false);
-      hud.alert(result.status === 'victory' ? 'DISTRICT SECURED' : 'MISSION FAILED', 4);
-      setTimeout(() => this.app.showDebrief(this, result), 4200);
+      hud.alert(result.status === 'victory' ? (this.campaign.legacy ? 'DISTRICT SECURED' : 'MISSION ACCOMPLISHED') : 'MISSION FAILED', 4);
+      au.rotor?.(false);
+      setTimeout(() => (result.status === 'victory' ? this.app.playOutro(this, result) : this.app.showDebrief(this, result)), 4200);
     });
   }
 
   tutorial() {
     const hud = this.hud, w = this.world;
+    if (!this.campaign.legacy) {
+      this.tutorialSteps = [
+        { t: 2, when: () => true, text: 'Faction buttons (top) select each nation\'s forces. Drag-select, right-click to move. Double-click a unit to select its type.' },
+        { t: 16, when: () => w.humans.some((h) => h.isVehicle && h.seats && h.controllable), text: 'Transports: select infantry and right-click a vehicle to board. Select the vehicle and press U to unload.' },
+        { t: 34, when: () => true, text: 'Supply trucks and depots rearm nearby units; medics and ambulances heal and slow infection. Engineers repair vehicles and build (N).' },
+      ];
+      return;
+    }
     const steps = [
       { t: 3, when: () => true, text: 'Select your officers: drag a box around them, or press Tab (mobile: ⚇). Right-click / tap the ground to move.' },
       { t: 14, when: () => !w.barricades.some((b) => b.placedByPlayer), text: 'Block the streets: select an officer, right-click a car or dumpster (or press B), then click the red OPEN entrance.' },
@@ -173,7 +212,58 @@ export class Session {
     if (!this.world.issue(u, { type: 'build', propId: 'road_barrier', tx: x, tz: z, trot: rot })) return this.audio.ui('error');
     this.effects.marker(x, z, 0xffb347); this.ack();
   }
+  // Infantry board a transport; vehicles in the selection follow it instead.
+  commandEnter(v) {
+    const units = this.selectedUnits().filter((u) => u !== v);
+    let n = 0, free = v.seats - v.passengers.length;
+    for (const u of units) {
+      if (!u.isVehicle && free > 0 && this.world.issue(u, { type: 'enter', target: v })) { n++; free--; }
+      else if (u.isVehicle && !u.static) this.world.issue(u, { type: 'follow', leader: v });
+    }
+    if (!n) { this.hud?.hint(free <= 0 ? 'That vehicle is full.' : 'Only infantry can board.', 3); return this.audio.ui('error'); }
+    this.effects.marker(v.x, v.z, 0x6aa8ff); this.ack();
+  }
+  // L: selected infantry board the nearest transport with free seats.
+  commandLoad() {
+    const inf = this.selectedUnits().filter((u) => !u.isVehicle);
+    const trans = this.world.humans.filter((h) => h.alive && h.controllable && h.isVehicle && h.seats > h.passengers.length && !h.static);
+    if (!inf.length || !trans.length) { this.hud?.hint('Select infantry near a transport with free seats.', 3); return this.audio.ui('error'); }
+    for (const u of inf) {
+      let best = null, bd = Infinity;
+      for (const v of trans) { if (v.passengers.length + (v._claims || 0) >= v.seats) continue; const d = (v.x - u.x) ** 2 + (v.z - u.z) ** 2; if (d < bd) { bd = d; best = v; } }
+      if (best && bd < 60 * 60) { best._claims = (best._claims || 0) + 1; this.world.issue(u, { type: 'enter', target: best }); }
+    }
+    for (const v of trans) v._claims = 0;
+    this.ack();
+  }
+  commandUnload() {
+    let any = false;
+    for (const v of this.selectedUnits()) if (v.isVehicle && v.passengers.length) { this.world.unload(v); any = true; }
+    if (!any) { this.hud?.hint('Select a transport carrying troops, then press U to unload.', 3); return this.audio.ui('error'); }
+    this.ack();
+  }
+  // Indirect-fire units (artillery, mortars) shell a point; everyone else attack-moves to it.
+  commandBombard(x, z) {
+    const units = this.selectedUnits();
+    const art = units.filter((u) => u.ws?.some((w) => w.w.indirect));
+    for (const u of art) this.world.issue(u, { type: 'bombard', x, z });
+    const rest = units.filter((u) => !art.includes(u));
+    if (rest.length) this.world.orderGroup(rest, 'attackMove', x, z);
+    this.effects.marker(x, z, 0xff3030); this.ack();
+    return art.length;
+  }
+  selectFaction(country, kind = null) {
+    const list = this.world.humans.filter((h) => h.alive && h.controllable && !h.inVehicle && h.country === country && (!kind || (kind === 'vehicles' ? h.isVehicle : !h.isVehicle)));
+    this.setSelection(list);
+    if (list.length) { this.audio.ui('select'); }
+  }
   commandRepair(b) {
+    if (b.isVehicle) {
+      const eng = this.selectedUnits().filter((u) => (u.typeId === 'engineer' || u.type.repair) && u !== b);
+      for (const u of eng) this.world.issue(u, { type: 'repair', target: b });
+      if (eng.length) { this.effects.marker(b.x, b.z, 0x6aa8ff); this.ack(); } else this.audio.ui('error');
+      return;
+    }
     const u = this.nearestSelected(b.x, b.z);
     if (!u) return;
     this.world.issue(u, { type: 'repair', target: b });
@@ -229,6 +319,17 @@ export class Session {
     this.audio.listener.x = fx; this.audio.listener.z = fz;
     if (this.snow) this.snow.update(sdt, this.renderer.camera.position.x, this.renderer.camera.position.z);
     // animated city bits
+    const A = this.city.anim;
+    if (A.water) A.water.position.y = -0.42 + Math.sin(this.time * 0.8) * 0.04;
+    if (A.beacons && A.beacons.length) { const on = !!this.world.lightsOn; for (const b of A.beacons) b.material.emissiveIntensity = on ? 2.2 : 0.05; }
+    if (this.lamp) {
+      this.lamp.position.set(fx, 14, fz);
+      if (this.map.id === 'kiruna') { const k = this.world.lightsOn ? 0.95 : 0.42; this.lights.hemi.intensity += (k - this.lights.hemi.intensity) * Math.min(1, sdt * 2); }
+    }
+    if (this.world.humans.some((h) => h.air && h.alive && h.controllable)) {
+      let best = Infinity; for (const h of this.world.humans) if (h.air && h.alive) best = Math.min(best, Math.hypot(h.x - fx, h.z - fz));
+      this.audio.rotor?.(true, Math.max(0, 0.12 - best / 900));
+    }
     const bulbs = this.city.anim.bulbs;
     for (let i = 0; i < bulbs.length; i++) bulbs[i].material.emissiveIntensity = 1.2 + Math.sin(this.time * 3 + i * 1.7) * 1;
     for (const f of this.city.anim.flags) { const p = f.geometry.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setZ(i, Math.sin(this.time * 4 + x * 2.5) * 0.12 * (x + 0.9)); } p.needsUpdate = true; }

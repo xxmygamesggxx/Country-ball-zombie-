@@ -161,3 +161,34 @@ h1 span { color: #d23a2a; }
 @media (orientation: portrait) and (pointer: coarse) {
   #rotate-hint { display: block; position: fixed; bottom: 0; left: 0; right: 0; background: rgba(201,154,29,.9); color: #111; text-align: center; font-size: 12px; padding: 4px; z-index: 40; pointer-events: none; }
 }
+
+/* ---- Scandinavia update: factions, horde counter, briefing, campaign grid ---- */
+#factions { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; pointer-events: auto; }
+#factions .fac { display: flex; align-items: center; gap: 5px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; color: var(--txt); font-size: 11px; cursor: pointer; }
+#factions .fac img { width: 22px; height: 15px; border-radius: 2px; }
+#factions .fac small { color: var(--muted); }
+#factions .fac .veh { border-left: 1px solid var(--line); padding-left: 5px; margin-left: 2px; }
+#factions .fac:hover { border-color: var(--accent); }
+#horde { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); width: 360px; padding: 6px 10px; font-size: 12px; }
+#horde .h-head { display: flex; justify-content: space-between; letter-spacing: 2px; color: var(--red); }
+#horde .h-bar { height: 8px; background: #2a1414; border-radius: 4px; overflow: hidden; margin: 4px 0; }
+#horde .h-bar i { display: block; height: 100%; background: linear-gradient(90deg, #ff5a52, #ffcf5a); width: 100%; transition: width .4s; }
+#horde-text { color: var(--muted); font-size: 11px; }
+.cmd.veh-only.hidden { display: none; }
+#obj-list li.pending { color: var(--muted); opacity: .6; } #obj-list li.pending::before { content: '○'; }
+#br-head { display: flex; gap: 14px; align-items: center; }
+#br-head h2 { margin: 2px 0; }
+#br-flag { width: 66px; height: 48px; border-radius: 4px; box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+#br-diff { margin-left: auto; color: var(--accent); font-size: 18px; letter-spacing: 2px; }
+#br-story { line-height: 1.5; color: var(--txt); }
+#br-forces li, #br-obj li { margin: 3px 0; font-size: 13px; }
+#br-forces img { width: 20px; height: 14px; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
+.cg { position: relative; }
+.cg.done { border-color: #3fae6a; background: rgba(63, 174, 106, .15); }
+.cg.done:hover { background: rgba(63, 174, 106, .3); }
+.cg.next { box-shadow: 0 0 0 1px var(--accent) inset; }
+.cg .d { color: var(--red); font-size: 10px; letter-spacing: 1px; }
+.cg .al img { width: 14px; height: 10px; margin-right: 2px; border-radius: 1px; }
+.cg.special { border-color: #ff5a52; background: rgba(255, 90, 82, .2); }
+.cg .badge { position: absolute; top: 3px; right: 5px; font-size: 9px; color: var(--accent); letter-spacing: 1px; }
+@media (max-width: 900px) { #factions { top: 54px; } #factions .fac small { display: none; } #horde { top: 92px; width: 280px; } }

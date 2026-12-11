@@ -75,7 +75,7 @@ function policeLivery(g, w, d, tall) {
 
 const CAR_COLORS = [0x8b1e2d, 0x23395d, 0xc7c9cc, 0x2b2b2b, 0x4f6d4a, 0xb5651d, 0xe8e8e8, 0x3c5a7a];
 
-export function createProp(propId, variant = 0) {
+export function createProp(propId, variant = 0, o = {}) {
   const g = new THREE.Group();
   const inner = new THREE.Group(); g.add(inner);
   switch (propId) {
@@ -110,6 +110,48 @@ export function createProp(propId, variant = 0) {
       box(glass(), 2.65, 0.9, 10, 0, 2.1, 0, inner);
       box(M(0xf2f2f2), 2.66, 0.25, 11, 0, 0.6, 0, inner);
       inner.rotation.z = 0.12;
+      break;
+    }
+    case 'concrete': { // Jersey barrier
+      const c = M(0xb9bbb6, { roughness: 1 });
+      box(c, 3.3, 0.35, 0.85, 0, 0.18, 0, inner); box(c, 3.3, 0.6, 0.35, 0, 0.65, 0, inner);
+      box(M(0xd9a400), 3.32, 0.12, 0.37, 0, 0.9, 0, inner);
+      break;
+    }
+    case 'hedgehog': { // Czech hedgehogs
+      const st = M(0x3a3632, { roughness: 0.7, metalness: 0.4 });
+      for (const x of [-1.2, 0, 1.2]) for (let k = 0; k < 3; k++) { const b = box(st, 0.16, 1.8, 0.16, x, 0.7, 0, inner); b.rotation.set(k === 0 ? 0.9 : k === 1 ? -0.9 : 0, k === 2 ? 0 : 0.3, k === 2 ? Math.PI / 2 - 0.2 : 0); }
+      break;
+    }
+    case 'container': {
+      const col = [0x9b2f20, 0x2f6b9b, 0x9b8a2f, 0x2f7b4a, 0x6b6f75][variant % 5];
+      box(M(col, { roughness: 0.7, metalness: 0.3 }), 2.45, 2.6, 6.05, 0, 1.3, 0, inner);
+      for (let z = -2.6; z <= 2.6; z += 0.5) box(M(col, { roughness: 0.6 }), 2.5, 2.5, 0.08, 0, 1.3, z, inner);
+      break;
+    }
+    case 'checkpoint': {
+      const c = M(0xb9bbb6, { roughness: 1 });
+      box(c, 1.2, 1.1, 1.2, -2.4, 0.55, 0, inner); box(c, 1.2, 1.1, 1.2, 2.4, 0.55, 0, inner);
+      const arm = box(M(0xf2f2f2), 4.4, 0.18, 0.18, 0, 1.0, 0, inner); void arm;
+      for (let i = -1.8; i <= 1.8; i += 0.9) box(M(0xd01a1a), 0.4, 0.2, 0.2, i, 1.0, 0, inner);
+      box(c, 5.8, 0.5, 0.7, 0, 0.25, 0.3, inner);
+      break;
+    }
+    case 'log_pile': {
+      const wd = M(0x6b4a2e, { roughness: 1 });
+      for (let r = 0; r < 3; r++) for (let i = 0; i < 3 - r; i++) cyl(wd, 0.3, 3.4, 0, 0.3 + r * 0.5, -0.6 + i * 0.6 + r * 0.3, inner, [0, 0, Math.PI / 2]);
+      break;
+    }
+    case 'gap': { // collapsed bridge span: a hole in the deck with broken edges
+      const w = o.w ?? 10, d = o.d ?? 15;
+      const hole = new THREE.Mesh(G.plane, M(0x0b1622, { roughness: 0.3 })); hole.rotation.x = -Math.PI / 2; hole.scale.set(w * 0.9, d * 0.9, 1); hole.position.y = 0.03; inner.add(hole);
+      const rub = M(0x77787a, { roughness: 1 });
+      for (let i = 0; i < 10; i++) { const b = box(rub, 1 + (i % 3) * 0.5, 0.5, 0.8, (i / 9 - 0.5) * w * 0.9, 0.2, (i % 2 ? 1 : -1) * d * 0.46, inner); b.rotation.y = i * 0.7; }
+      break;
+    }
+    case 'wreck': {
+      const wr = createWreckLite(o.w ?? 3, o.d ?? 6, o.model || '');
+      inner.add(wr);
       break;
     }
     default: box(M(0x888888), 2, 1, 2, 0, 0.5, 0, inner);
@@ -216,5 +258,16 @@ export function createHelicopter() {
   box(M(0x111111), 0.04, 1.6, 0.18, 0, 0, 0, tail);
   box(M(0xff4d00, { emissive: 0xff2200, emissiveIntensity: 2 }), 0.12, 0.12, 0.12, 0, 0.75, -5.9, g);
   g.userData.rotor = rotor; g.userData.tail = tail;
+  return g;
+}
+
+function createWreckLite(w, d, model) {
+  const g = new THREE.Group();
+  const burnt = M(0x2a2622, { roughness: 1 }), rust = M(0x4a2e1e, { roughness: 1 });
+  if (/^heli/.test(model)) { box(burnt, w * 0.5, 1.4, d * 0.6, 0, 0.7, 0, g).rotation.z = 0.5; box(rust, 0.4, 0.4, d * 0.35, 0.3, 0.4, -d * 0.45, g).rotation.y = 0.4; return g; }
+  box(burnt, w * 0.9, 1.1, d * 0.9, 0, 0.75, 0, g);
+  box(rust, w * 0.7, 0.6, d * 0.4, 0.1, 1.55, -0.2, g).rotation.y = 0.25;
+  if (/mbt|artillery|ifv|engineer/.test(model)) cyl(burnt, 0.14, d * 0.5, 0.4, 1.6, d * 0.3, g, [Math.PI / 2 - 0.25, 0.3, 0]);
+  for (const sx of [-1, 1]) box(M(0x151515, { roughness: 1 }), 0.4, 0.7, d * 0.8, sx * w * 0.45, 0.35, 0, g);
   return g;
 }

@@ -18,7 +18,7 @@
   <div id="hud" class="hidden">
     <div id="topbar">
       <div id="mission-info">
-        <div id="mission-title"><img id="mission-flag" alt="" /> <span>CAMPAIGN 1 — FIRST RESPONSE</span></div>
+        <div id="mission-title"><img id="mission-flag" alt="" /> <span id="mission-name">CAMPAIGN 1 — FIRST RESPONSE</span></div>
         <div id="mission-status">—</div>
         <div id="mission-reinf">—</div>
       </div>
@@ -32,6 +32,8 @@
         <button id="btn-menu" class="tb" title="Menu (Esc)">⚙</button>
       </div>
     </div>
+    <div id="factions"></div>
+    <div id="horde" class="panel hidden"><div class="h-head"><b>HORDE</b><span id="horde-wave"></span></div><div class="h-bar"><i id="horde-fill"></i></div><div id="horde-text"></div></div>
     <div id="objectives" class="panel"><h3>OBJECTIVES</h3><ul id="obj-list"></ul></div>
     <div id="radio"></div>
     <div id="alert"></div>
@@ -54,6 +56,8 @@
           <button class="cmd wide" data-cmd="build" title="Build a road barrier from the van's kits (N)"><i>⊞</i><span>Build barrier <b id="kits">6</b></span><kbd>N</kbd></button>
           <button class="cmd wide" data-cmd="repair" title="Repair a damaged barricade (J)"><i>🔧</i><span>Repair</span><kbd>J</kbd></button>
           <button class="cmd wide" data-cmd="rotate" title="Rotate placement (T)"><i>↻</i><span>Rotate</span><kbd>T</kbd></button>
+          <button class="cmd wide veh-only" data-cmd="load" title="Board the nearest transport (L) — or right-click a vehicle"><i>⤓</i><span>Load</span><kbd>L</kbd></button>
+          <button class="cmd wide veh-only" data-cmd="unload" title="Unload a transport (U)"><i>⤒</i><span>Unload</span><kbd>U</kbd></button>
           <button class="cmd wide go" id="btn-ready" data-cmd="ready" title="Signal ready — begin the defense now"><i>⚑</i><span>Begin defense</span></button>
         </div>
         <div id="mode-line"></div>
@@ -92,10 +96,10 @@
     <div class="title-wrap">
       <div class="title-pre">A WORLDWIDE ZOMBIE APOCALYPSE · REAL-TIME STRATEGY</div>
       <h1>THE LAST <span>REVIVAL</span></h1>
-      <div class="title-sub">Phase 1 — <img class="inline-flag" data-flag="norway" alt=""> Norway</div>
+      <div class="title-sub">Chapter 1 — Scandinavia: <img class="inline-flag" data-flag="norway" alt=""> <img class="inline-flag" data-flag="sweden" alt=""> <img class="inline-flag" data-flag="denmark" alt=""> <img class="inline-flag" data-flag="finland" alt=""> <img class="inline-flag" data-flag="iceland" alt=""></div>
       <div class="menu">
         <button id="btn-new" class="big">Begin Campaign</button>
-        <button id="btn-continue">Play Mission 1 (skip story)</button>
+        <button id="btn-continue">Continue campaign</button>
         <button id="btn-campaigns">World Campaign Map</button>
         <button id="btn-settings">Settings</button>
         <button id="btn-howto">How to Play</button>
@@ -107,9 +111,18 @@
   <div id="screen-campaigns" class="screen hidden">
     <div class="screen-inner wide">
       <h2>WORLD CAMPAIGN</h2>
-      <p class="muted">The outbreak spreads from Oslo across the world. ~100 campaigns are planned; Phase 1 contains Campaign 1.</p>
+      <p class="muted">The outbreak spreads from Oslo across the world: 101 missions in 9 chapters. Chapter 1 — Scandinavia (missions 1–18) is playable. Complete a mission to unlock the next.</p>
       <div id="campaign-grid"></div>
       <div class="row"><button class="back">Back</button></div>
+    </div>
+  </div>
+
+  <div id="screen-briefing" class="screen hidden dim">
+    <div class="screen-inner wide">
+      <div id="br-head"><img id="br-flag" alt=""><div><div id="br-num" class="muted"></div><h2 id="br-title"></h2><div id="br-loc" class="muted"></div></div><div id="br-diff"></div></div>
+      <p id="br-story"></p>
+      <div class="cols"><div><h4>FORCES</h4><ul id="br-forces"></ul></div><div><h4>OBJECTIVES</h4><ol id="br-obj"></ol></div></div>
+      <div class="row"><button class="back">Back</button><button id="btn-br-start" class="big">Deploy ▸</button></div>
     </div>
   </div>
 
@@ -142,6 +155,8 @@
             <li><b>Right-click</b> ground = move, zombie = attack, officer = follow, car/dumpster = barricade, damaged barricade = repair</li>
             <li><b>F</b> attack · <b>H</b> hold · <b>V</b> defend · <b>G</b> guard · <b>Y</b> follow · <b>R</b> retreat · <b>X</b> stop</li>
             <li><b>B</b> barricade · <b>N</b> build barrier · <b>T</b> rotate · <b>J</b> repair</li>
+            <li><b>Right-click a vehicle</b> with infantry selected = board · <b>L</b> load · <b>U</b> unload · artillery: <b>F</b> + click = fire mission</li>
+            <li>Faction buttons (top centre) select each nation's infantry or vehicles · <b>double-click</b> selects all of that unit type</li>
             <li><b>Ctrl+1-9</b> make group · <b>1-9</b> select group · <b>Home</b> reset camera · <b>P</b> pause</li>
           </ul>
         </div>
@@ -181,7 +196,7 @@
       <div id="db-stars"></div>
       <div id="db-stats"></div>
       <ul id="db-obj"></ul>
-      <div class="row"><button id="btn-db-retry">Retry</button><button id="btn-db-map" class="big">Campaign map</button></div>
+      <div class="row"><button id="btn-db-retry">Retry</button><button id="btn-db-map">Campaign map</button><button id="btn-db-next" class="big hidden">Next mission ▸</button></div>
     </div>
   </div>
 

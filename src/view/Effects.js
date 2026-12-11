@@ -25,6 +25,17 @@ export class Effects {
     this.points.frustumCulled = false; scene.add(this.points);
     this.pVel = new Float32Array(this.maxP * 3); this.pLife = new Float32Array(this.maxP); this.pGrav = new Float32Array(this.maxP); this.pIdx = 0;
     for (let i = 0; i < this.maxP; i++) this.pPos[i * 3 + 1] = -100;
+    // big particles (fire, smoke, water spray) for explosions
+    this.maxB = 600;
+    const bg = new THREE.BufferGeometry();
+    this.bPos = new Float32Array(this.maxB * 3); this.bCol = new Float32Array(this.maxB * 3);
+    bg.setAttribute('position', new THREE.BufferAttribute(this.bPos, 3));
+    bg.setAttribute('color', new THREE.BufferAttribute(this.bCol, 3));
+    this.big = new THREE.Points(bg, new THREE.PointsMaterial({ size: 2.2, vertexColors: true, map: radialTexture('rgba(255,255,255,0.9)', 'rgba(255,255,255,0)'), transparent: true, depthWrite: false }));
+    this.big.frustumCulled = false; scene.add(this.big);
+    this.bVel = new Float32Array(this.maxB * 3); this.bLife = new Float32Array(this.maxB); this.bMax = new Float32Array(this.maxB); this.bBase = new Float32Array(this.maxB * 3); this.bIdx = 0;
+    for (let i = 0; i < this.maxB; i++) this.bPos[i * 3 + 1] = -100;
+    this.flashes = [];
     // decals
     this.maxD = 220;
     this.decals = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 16), new THREE.MeshBasicMaterial({ color: 0x5a0000, transparent: true, opacity: 0.8, depthWrite: false }), this.maxD);
@@ -54,6 +65,29 @@ export class Effects {
       this.pCol[i * 3] = color[0] * v; this.pCol[i * 3 + 1] = color[1] * v; this.pCol[i * 3 + 2] = color[2] * v;
       this.pLife[i] = life * (0.6 + Math.random() * 0.6); this.pGrav[i] = grav;
     }
+  }
+  puff(x, y, z, color, vx, vy, vz, life) {
+    const i = this.bIdx; this.bIdx = (this.bIdx + 1) % this.maxB;
+    this.bPos[i * 3] = x; this.bPos[i * 3 + 1] = y; this.bPos[i * 3 + 2] = z;
+    this.bVel[i * 3] = vx; this.bVel[i * 3 + 1] = vy; this.bVel[i * 3 + 2] = vz;
+    this.bBase[i * 3] = color[0]; this.bBase[i * 3 + 1] = color[1]; this.bBase[i * 3 + 2] = color[2];
+    this.bLife[i] = this.bMax[i] = life;
+  }
+  explosion(x, z, r = 3, heavy = false, water = false) {
+    const n = Math.min(40, Math.round(8 + r * 4 * (heavy ? 1.5 : 1)));
+    if (water) {
+      for (let k = 0; k < n; k++) { const a = Math.random() * 6.28, u = Math.random(); this.puff(x + Math.cos(a) * u, 0, z + Math.sin(a) * u, [0.85, 0.92, 1], Math.cos(a) * u * 2, 6 + Math.random() * 8, Math.sin(a) * u * 2, 1.2 + Math.random() * 0.6); }
+      this.burst(x, 0.2, z, 20, [0.8, 0.9, 1], 6, 12, 1.2, 0.6);
+      return;
+    }
+    for (let k = 0; k < n; k++) {
+      const a = Math.random() * 6.28, u = Math.random() * r * 0.5;
+      this.puff(x + Math.cos(a) * u, 0.6 + Math.random(), z + Math.sin(a) * u, [1, 0.55 + Math.random() * 0.3, 0.15], Math.cos(a) * r * 0.6, 2 + Math.random() * 3, Math.sin(a) * r * 0.6, 0.35 + Math.random() * 0.25);
+      this.puff(x + Math.cos(a) * u, 1, z + Math.sin(a) * u, [0.22, 0.21, 0.2], Math.cos(a) * r * 0.25, 1.5 + Math.random() * 2, Math.sin(a) * r * 0.25, 1.8 + Math.random() * 1.5);
+    }
+    this.burst(x, 0.8, z, Math.round(n * 0.8), [0.35, 0.3, 0.25], 6, 14, 1.1, 1.2);
+    this.burst(x, 1, z, 12, [1, 0.8, 0.3], 8, 10, 0.4, 1.4);
+    this.decal(x, z, Math.min(3, r * 0.5));
   }
   blood(x, z, n = 8) { this.burst(x, 0.7, z, n, [0.6, 0.02, 0.02], 2.2, 9, 0.5); }
   sparks(x, z) { this.burst(x, 0.9, z, 5, [1, 0.8, 0.3], 3, 10, 0.25); }
@@ -97,6 +131,19 @@ export class Effects {
     }
     this.points.geometry.attributes.position.needsUpdate = true;
     this.points.geometry.attributes.color.needsUpdate = true;
+    const BP = this.bPos, BV = this.bVel, BC = this.bCol; let anyB = false;
+    for (let i = 0; i < this.maxB; i++) {
+      if (this.bLife[i] <= 0) continue;
+      anyB = true;
+      this.bLife[i] -= dt;
+      const k = this.bLife[i] / this.bMax[i];
+      BV[i * 3] *= 1 - dt * 1.5; BV[i * 3 + 2] *= 1 - dt * 1.5; BV[i * 3 + 1] = BV[i * 3 + 1] * (1 - dt * 1.2) - (this.bBase[i * 3 + 2] > 0.9 ? 9 * dt : 0);
+      BP[i * 3] += BV[i * 3] * dt; BP[i * 3 + 1] += BV[i * 3 + 1] * dt; BP[i * 3 + 2] += BV[i * 3 + 2] * dt;
+      const f = Math.max(0, k);
+      BC[i * 3] = this.bBase[i * 3] * f; BC[i * 3 + 1] = this.bBase[i * 3 + 1] * f; BC[i * 3 + 2] = this.bBase[i * 3 + 2] * f;
+      if (this.bLife[i] <= 0) BP[i * 3 + 1] = -100;
+    }
+    if (anyB) { this.big.geometry.attributes.position.needsUpdate = true; this.big.geometry.attributes.color.needsUpdate = true; }
     for (const m of this.markers) {
       if (m.life <= 0) continue;
       m.life -= dt; const t = Math.max(0, m.life / 0.6);

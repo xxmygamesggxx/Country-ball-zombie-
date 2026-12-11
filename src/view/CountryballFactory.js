@@ -3,7 +3,7 @@
 // still recognisable after turning.
 import * as THREE from 'three';
 import { COUNTRIES } from '../data/countries.js';
-import { ballTexture, checkerTexture, radialTexture } from './Textures.js';
+import { ballTexture, checkerTexture, radialTexture, flagTexture } from './Textures.js';
 
 const R = 0.5;
 const G = {};
@@ -25,9 +25,18 @@ function geo() {
   G.shadow = new THREE.PlaneGeometry(1.3, 1.3);
   G.flash = new THREE.PlaneGeometry(0.45, 0.45);
   G.hood = new THREE.TorusGeometry(0.43, 0.1, 8, 24);
+  G.lid = new THREE.SphereGeometry(R * 1.08, 24, 8, 0, Math.PI * 2, 0, Math.PI * 0.3);
+  G.patch = new THREE.PlaneGeometry(0.42, 0.3);
+  G.tube = new THREE.CylinderGeometry(0.07, 0.07, 0.9, 10);
   return G;
 }
 
+const flagMatCache = new Map();
+function flagMat(country) {
+  const id = COUNTRIES[country]?.flag || country;
+  if (!flagMatCache.has(id)) flagMatCache.set(id, new THREE.MeshStandardMaterial({ map: flagTexture(id), roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2 }));
+  return flagMatCache.get(id);
+}
 const matCache = new Map();
 function mat(color, opts = {}) {
   const key = color + JSON.stringify(opts);
@@ -90,19 +99,48 @@ const OUTFITS = {
     b.add(mesh(g_box(), mat(0xd4af37, { metalness: 0.6, roughness: 0.3 }), 0.27, 0.2, 0.37, 0.14, 0.03, 0.03));
     b.add(mesh(g_box(), mat(0xd4af37, { metalness: 0.6, roughness: 0.3 }), 0.27, 0.15, 0.38, 0.14, 0.03, 0.03));
   },
-  army(b, c, z, v, country) {
+  army(b, c, z, v, country, gear) {
     const g = geo(), A = COUNTRIES[country]?.army || COUNTRIES.norway.army;
     b.add(mesh(g.lower, mat(z ? zcol(A.camo) : A.camo)));
-    if (!z || v % 2) {
-      const hm = mesh(g.helmet, mat(z ? zcol(A.helmet) : A.helmet, { roughness: 0.9 }), 0, 0.02, 0);
+    if (gear === 'officer' && !z) {
+      // beret in the national colour, flag on the front
+      const beret = mesh(g.beanie, mat(A.accent ?? 0x6b1f2a, { roughness: 1 }), 0.02, 0.06, -0.02); beret.rotation.z = -0.25; b.add(beret);
+    } else if (!z || v % 2) {
+      const hm = mesh(gear === 'crew' ? g.beanie : g.lid, mat(z ? zcol(A.helmet) : gear === 'crew' ? 0x22252a : A.helmet, { roughness: 0.9 }), 0, 0.03, 0);
       if (z) hm.rotation.z = 0.3;
       b.add(hm);
-      b.add(mesh(g.box, mat(0x222222), 0, 0.42, 0.46, 0.24, 0.05, 0.03)); // goggles band
+      b.add(mesh(g.box, mat(0x222222), 0, 0.33, 0.47, 0.24, 0.05, 0.03)); // goggles band
+    }
+    if (!z) { // national flag on top of the helmet — readable from the RTS camera
+      const f = mesh(g.patch, flagMat(country), 0, R * 1.085, 0); f.rotation.x = -Math.PI / 2; b.add(f);
     }
     b.add(mesh(g.box, mat(z ? zcol(0x4b5235) : 0x4b5235), 0, 0.05, -0.5, 0.44, 0.5, 0.24)); // backpack
     b.add(mesh(g.box, mat(z ? zcol(0x3f452c) : 0x3f452c), 0, 0.3, -0.52, 0.3, 0.12, 0.2));  // bedroll
-    // small Norwegian flag patch on the shoulder
-    b.add(mesh(g.box, mat(0xba0c2f), 0.44, 0.08, 0.1, 0.03, 0.1, 0.14));
+    // national shoulder patch
+    b.add(mesh(g.box, mat(A.accent ?? 0xba0c2f), 0.44, 0.08, 0.1, 0.03, 0.1, 0.14));
+    if (z) return;
+    // role gear
+    if (gear === 'medic') { const w = mat(0xffffff), r = mat(0xd01a1a); b.add(mesh(g.box, w, -0.45, 0.05, 0.05, 0.04, 0.16, 0.2)); b.add(mesh(g.box, r, -0.47, 0.05, 0.05, 0.02, 0.12, 0.04)); b.add(mesh(g.box, r, -0.47, 0.05, 0.05, 0.02, 0.04, 0.12)); b.add(mesh(g.box, w, 0, 0.08, -0.63, 0.3, 0.3, 0.04)); b.add(mesh(g.box, r, 0, 0.08, -0.66, 0.2, 0.06, 0.02)); b.add(mesh(g.box, r, 0, 0.08, -0.66, 0.06, 0.2, 0.02)); }
+    else if (gear === 'engineer') { b.add(mesh(g.box, mat(0xe07b1a), 0, 0.12, -0.66, 0.36, 0.28, 0.12)); b.add(mesh(g.box, mat(0x777777, { metalness: 0.5 }), -0.3, -0.1, -0.5, 0.06, 0.5, 0.06)); }
+    else if (gear === 'at') { const t = mesh(g.tube, mat(0x4a5038), 0.2, 0.25, -0.55); t.rotation.z = 0.5; b.add(t); }
+    else if (gear === 'mg') { b.add(mesh(g.box, mat(0x6b5a3a), 0.3, -0.15, 0.3, 0.2, 0.15, 0.15)); }
+    else if (gear === 'recon') { const ant = mesh(g.box, mat(0x222222), -0.2, 0.55, -0.55, 0.02, 0.9, 0.02); b.add(ant); }
+  },
+  miner(b, c, z, v) {
+    const g = geo();
+    b.add(mesh(g.lower, mat(z ? zcol(0xe8701a) : 0xe8701a, { roughness: 1 })));
+    b.add(mesh(g.stripe, mat(0xd9e3e8, { emissive: z ? 0x000000 : 0x333333 })));
+    if (!z || v % 2) {
+      b.add(mesh(g.lid, mat(z ? zcol(0xf2c200) : 0xf2c200, { roughness: 0.5 }), 0, 0.03, 0));
+      b.add(mesh(g.box, mat(0xfff6c8, { emissive: z ? 0x000000 : 0xfff0a0, emissiveIntensity: 2 }), 0, 0.38, 0.46, 0.12, 0.1, 0.06)); // headlamp
+    }
+  },
+  suit(b, c, z, v) {
+    const g = geo();
+    const col = [0x1f2733, 0x2b2b2b, 0x34302a][v % 3];
+    b.add(mesh(g.lower, mat(z ? zcol(col) : col)));
+    b.add(mesh(g.box, mat(0xf2f2f2), 0, -0.02, 0.47, 0.16, 0.2, 0.02));
+    b.add(mesh(g.box, mat(z ? zcol(0x8b1e2d) : 0x8b1e2d), 0, -0.04, 0.485, 0.05, 0.18, 0.02));
   },
   civilian(b, c, z, v) {
     const g = geo();
@@ -158,7 +196,7 @@ const g_box = () => geo().box;
 
 const OUTFIT_WEAPON = { police: 'pistol', police_sergeant: 'smg', army: 'rifle', guard: 'pistol' };
 
-export function createCountryball({ country = 'norway', outfit = 'civilian', variant = 0, mode = 'normal', weapon = null, scale = 1 } = {}) {
+export function createCountryball({ country = 'norway', outfit = 'civilian', variant = 0, mode = 'normal', weapon = null, scale = 1, gear = null, armed = true } = {}) {
   const g = geo();
   const zombie = mode === 'zombie';
   const root = new THREE.Group();
@@ -172,9 +210,9 @@ export function createCountryball({ country = 'norway', outfit = 'civilian', var
   ball.castShadow = true;
   body.add(ball);
   const parts = new THREE.Group(); body.add(parts);
-  (OUTFITS[outfit] || OUTFITS.civilian)(parts, country, zombie, variant, country);
+  (OUTFITS[outfit] || OUTFITS.civilian)(parts, country, zombie, variant, country, gear);
   let gun = null, flash = null;
-  const wk = weapon || (!zombie ? OUTFIT_WEAPON[outfit] : null);
+  const wk = weapon || (!zombie && armed ? OUTFIT_WEAPON[outfit] : null);
   if (wk) {
     gun = weaponMesh(wk, zombie);
     gun.position.set(0.42, -0.02, 0.32);

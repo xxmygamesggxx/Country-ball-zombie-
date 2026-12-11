@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { createCountryball } from './CountryballFactory.js';
 import { createProp } from './PropFactory.js';
+import { createVehicle } from './VehicleFactory.js';
+import { createStructure } from './OperationBuilder.js';
 import { lerpAngle } from '../core/math.js';
 
 const RING_GEO = new THREE.RingGeometry(0.62, 0.78, 32);
@@ -19,6 +21,8 @@ export class WorldView {
     this.time = 0;
     this.root = new THREE.Group(); scene.add(this.root);
     this.ghost = null;
+    this.structViews = new Map();
+    this.winter = ['snow', 'arctic'].includes(world.map.theme) || !world.map.kind;
     this.wire();
   }
 
@@ -27,8 +31,12 @@ export class WorldView {
     ev.on('shot', (e) => {
       const v = this.views.get(e.shooter.id);
       let sx = e.x0, sz = e.z0, sy = 0.55;
-      if (v && v.cb.flash) { const p = new THREE.Vector3(); v.cb.flash.getWorldPosition(p); sx = p.x; sy = p.y; sz = p.z; }
-      fx.tracer(sx, sy, sz, e.x1, 0.55 + Math.random() * 0.2, e.z1, e.shooter.typeId === 'army_rifleman' ? [1, 0.7, 0.35] : [1, 0.9, 0.55]);
+      const fl = v && (v.cb ? v.cb.flash : v.parts?.flash);
+      if (fl) { const p = this._tmpV || (this._tmpV = new THREE.Vector3()); fl.getWorldPosition(p); sx = p.x; sy = p.y; sz = p.z; }
+      if (v && v.parts) v.fire = 0.1;
+      if (e.indirect) { fx.burst(sx, sy + 0.5, sz, 10, [0.55, 0.55, 0.55], 2.5, -0.3, 1.2, 0.5); au?.cannon?.(e.x0, e.z0, true); return; }
+      if (e.explosive) { fx.tracer(sx, sy, sz, e.x1, 0.6, e.z1, [1, 0.55, 0.2]); fx.burst(sx, sy, sz, 6, [0.6, 0.6, 0.6], 2, -0.4, 0.8, 0.4); au?.cannon?.(e.x0, e.z0, false); return; }
+      fx.tracer(sx, sy, sz, e.x1, 0.55 + Math.random() * 0.2, e.z1, e.shooter.isVehicle ? [1, 0.6, 0.25] : e.shooter.typeId === 'army_rifleman' ? [1, 0.7, 0.35] : [1, 0.9, 0.55]);
       if (e.hit) fx.blood(e.x1, e.z1, 4); else fx.sparks(e.x1, e.z1);
       au?.shot(e.x0, e.z0, e.weapon);
     });
@@ -38,8 +46,11 @@ export class WorldView {
       fx.blood(zombie.x, zombie.z, 12); fx.decal(zombie.x + (Math.random() - 0.5) * 0.4, zombie.z + (Math.random() - 0.5) * 0.4, 0.5 + Math.random() * 0.5);
       au?.zombieDeath(zombie.x, zombie.z);
     });
-    ev.on('humanHit', ({ unit }) => { fx.blood(unit.x, unit.z, 6); au?.hurt(unit.x, unit.z, unit.controllable); });
-    ev.on('humanDied', ({ unit }) => { fx.blood(unit.x, unit.z, 16); fx.decal(unit.x, unit.z, 0.9); au?.scream(unit.x, unit.z, true); });
+    ev.on('explosion', (e) => { if (e.offmap) return; fx.explosion(e.x, e.z, e.r || 3, !!e.heavy, !!e.water); au?.boom?.(e.x, e.z, !!e.heavy); });
+    ev.on('vehicleDestroyed', ({ unit }) => { fx.explosion(unit.x, unit.z, 6, true, false); fx.burst(unit.x, 2, unit.z, 30, [0.15, 0.15, 0.15], 3, -1, 3, 1.5); });
+    ev.on('structureDestroyed', ({ structure }) => { fx.explosion(structure.x, structure.z, 5, true, false); au?.crash(structure.x, structure.z); });
+    ev.on('humanHit', ({ unit }) => { if (unit.isVehicle) { fx.sparks(unit.x, unit.z); return; } fx.blood(unit.x, unit.z, 6); au?.hurt(unit.x, unit.z, unit.controllable); });
+    ev.on('humanDied', ({ unit }) => { if (unit.isVehicle) return; fx.blood(unit.x, unit.z, 16); fx.decal(unit.x, unit.z, 0.9); au?.scream(unit.x, unit.z, true); });
     ev.on('humanTurning', ({ unit }) => { fx.infection(unit.x, unit.z, 16); au?.turning(unit.x, unit.z); });
     ev.on('humanReanimated', ({ human, zombie }) => {
       const hv = this.views.get(human.id);
@@ -65,9 +76,18 @@ export class WorldView {
   ensure(e) {
     let v = this.views.get(e.id);
     if (v) return v;
+    if (e.isVehicle) {
+      const vv = createVehicle(e.type.model, e.country, { winter: this.winter });
+      vv.root.position.set(e.x, 0, e.z); vv.root.rotation.y = e.yaw;
+      this.root.add(vv.root);
+      v = { e, vehicle: true, cb: null, root: vv.root, hull: vv.hull, parts: vv.parts, vv, phase: Math.random() * 10, ring: null, fire: 0 };
+      vv.parts.shadow.scale.set((e.type.w || 2.5) * 0.7, (e.type.d || 5) * 0.6, 1);
+      this.views.set(e.id, v);
+      return v;
+    }
     const isZ = e.kind === 'zombie';
     const mode = isZ ? 'zombie' : e.controllable ? 'stern' : 'normal';
-    const cb = createCountryball({ country: e.country, outfit: e.outfit, variant: e.variant, mode, weapon: isZ ? null : e.weapon?.model, scale: e.scale || 1 });
+    const cb = createCountryball({ country: e.country, outfit: e.outfit, variant: e.variant, mode, weapon: isZ ? null : e.weapon?.model, scale: e.scale || 1, gear: e.type?.gear || null, armed: !isZ && (e.controllable || !!e.weapon) });
     cb.root.position.set(e.x, 0, e.z); cb.root.rotation.y = e.yaw;
     this.root.add(cb.root);
     v = { e, cb, phase: Math.random() * 10, kind: e.kind, ring: null, lie: 0 };
@@ -75,12 +95,12 @@ export class WorldView {
     this.views.set(e.id, v);
     return v;
   }
-  dispose(v) { this.root.remove(v.cb.root); v.cb.dispose(); }
+  dispose(v) { if (v.vehicle) { this.root.remove(v.root); v.vv.dispose(); return; } this.root.remove(v.cb.root); v.cb.dispose(); }
 
   ensureProp(b) {
     let pv = this.propViews.get(b.id);
     if (pv) return pv;
-    const g = createProp(b.propId, b.variant);
+    const g = createProp(b.propId, b.variant, { w: b.w, d: b.d, model: b.model });
     g.position.set(b.x, 0, b.z); g.rotation.y = b.yaw;
     this.root.add(g);
     pv = { b, g, shake: 0 };
@@ -90,15 +110,34 @@ export class WorldView {
 
   setRing(v, color) {
     if (!color) { if (v.ring) v.ring.visible = false; return; }
-    if (!v.ring) { v.ring = new THREE.Mesh(RING_GEO, ringMat(color)); v.ring.rotation.x = -Math.PI / 2; v.ring.position.y = 0.2; v.cb.root.add(v.ring); }
+    if (!v.ring) {
+      v.ring = new THREE.Mesh(RING_GEO, ringMat(color)); v.ring.rotation.x = -Math.PI / 2; v.ring.position.y = 0.2;
+      if (v.vehicle) { const r = Math.max(1.2, v.e.radius * 1.5); v.ring.scale.setScalar(r); v.root.add(v.ring); } else v.cb.root.add(v.ring);
+    }
     v.ring.visible = true; v.ring.material.color.set(color);
+  }
+
+  // Level of detail: far-away countryballs drop uniform pieces, weapons and blob shadows (the flag ball
+  // stays), which keeps 600-unit battles like Z-Day at a sane number of draw calls.
+  lod(v, e) {
+    const c = this._camPos; if (!c) return;
+    const d2 = (c.x - e.x) ** 2 + (c.z - e.z) ** 2 + c.y * c.y;
+    const lim = this._lodR2;
+    const hi = d2 < lim;
+    if (v.hi === hi) return;
+    v.hi = hi;
+    const cb = v.cb;
+    cb.parts.visible = hi; cb.shadow.visible = hi; cb.ball.castShadow = hi;
+    if (cb.gun) cb.gun.visible = hi;
   }
 
   update(dt) {
     this.time += dt;
     const w = this.world, t = this.time;
+    const crowd = w.humans.length + w.zombies.length;
+    this._lodR2 = (crowd > 500 ? 48 : crowd > 220 ? 60 : 85) ** 2;
     const seen = this._seen || (this._seen = new Set()); seen.clear();
-    for (const h of w.humans) { seen.add(h.id); this.animHuman(this.ensure(h), dt, t); }
+    for (const h of w.humans) { seen.add(h.id); const v = this.ensure(h); if (v.vehicle) this.animVehicle(v, dt, t); else this.animHuman(v, dt, t); }
     for (const c of w.corpses) { seen.add(c.id); const v = this.views.get(c.id); if (v) this.animCorpse(v, dt, t); }
     for (const z of w.zombies) { seen.add(z.id); this.animZombie(this.ensure(z), dt, t); }
     for (const [id, v] of this.views) if (!seen.has(id)) { this.dispose(v); this.views.delete(id); }
@@ -139,9 +178,11 @@ export class WorldView {
         lights[0].material.emissive.setHex(0x0033ff); lights[1].material.emissive.setHex(on ? 0x0033ff : 0xff2a2a);
       }
       // damage darkening
+      if (b.propId === 'wreck' && Math.random() < dt * 4) this.fx.burst(b.x + (Math.random() - 0.5) * 1.5, 1.6, b.z + (Math.random() - 0.5) * 1.5, 1, [0.12, 0.12, 0.12], 0.8, -0.8, 2.5, 0.3);
       const dmg = 1 - b.hp / b.maxHp;
       if (dmg > 0.5 && !pv.smoked && Math.random() < dt * 3) this.fx.burst(b.x, 1.4, b.z, 1, [0.2, 0.2, 0.2], 0.6, -0.5, 1.5, 0.3);
     }
+    this.updateStructures(dt, t);
     for (const [id, pv] of this.propViews) {
       if (pseen.has(id)) continue;
       pv.dying = (pv.dying ?? 0) + dt;
@@ -154,6 +195,8 @@ export class WorldView {
   animHuman(v, dt, t) {
     const e = v.e, cb = v.cb, b = cb.body;
     cb.root.visible = !e.inVehicle;
+    if (e.inVehicle) return;
+    this.lod(v, e);
     cb.root.position.x = e.x; cb.root.position.z = e.z;
     cb.root.rotation.y = lerpAngle(cb.root.rotation.y, e.yaw, Math.min(1, dt * 14));
     const sp = Math.hypot(e.vx, e.vz);
@@ -176,7 +219,7 @@ export class WorldView {
       cb.flash.visible = s > 0.06;
       if (cb.flash.visible) { cb.flash.rotation.z = Math.random() * 6; cb.flash.lookAt(this._camPos || cb.flash.position); }
       cb.gun.position.z = 0.32 - Math.max(0, s) * 0.6;
-      cb.gun.visible = !!e.weapon;
+      cb.gun.visible = !!e.weapon && v.hi !== false;
     }
     // civilians: scared face while panicking, hidden ones crouch
     if (!e.controllable) {
@@ -214,6 +257,7 @@ export class WorldView {
 
   animZombie(v, dt, t) {
     const e = v.e, cb = v.cb, b = cb.body;
+    this.lod(v, e);
     cb.root.position.x = e.x; cb.root.position.z = e.z;
     cb.root.rotation.y = lerpAngle(cb.root.rotation.y, e.yaw, Math.min(1, dt * 8));
     if (e.state === 'rising') {
@@ -228,6 +272,10 @@ export class WorldView {
     const sp = Math.hypot(e.vx, e.vz);
     v.phase += dt * (1.5 + sp * 2.4);
     const lurch = Math.abs(Math.sin(v.phase));
+    const sub = this.world.map.zombiesSwim && this.world.grid.isWater(e.x, e.z);
+    v.sub = (v.sub || 0) + ((sub ? 1 : 0) - (v.sub || 0)) * Math.min(1, dt * 2);
+    cb.root.position.y = -v.sub * 0.95;
+    if (sub && Math.random() < dt * 0.6) this.fx.burst(e.x, -0.3, e.z, 2, [0.75, 0.85, 0.95], 1.2, 6, 0.5, 0.5);
     b.position.y = 0.5 + (sp > 0.1 ? lurch * 0.1 : 0);
     b.rotation.z = Math.sin(v.phase * 0.5 + e.id) * (sp > 0.1 ? 0.2 : 0.08);
     b.rotation.x = 0.22 + Math.sin(t * 1.3 + e.id) * 0.05;
@@ -236,6 +284,62 @@ export class WorldView {
     else b.position.z = 0;
     cb.ballMat.emissive.setRGB(Math.max(0, e.anim.hit) * 3, 0, 0);
     this.setRing(v, this.hover === e ? 0xff4040 : (this.attackTargets?.has(e) ? 0xff7b00 : null));
+  }
+
+  animVehicle(v, dt, t) {
+    const e = v.e, P = v.parts, hull = v.hull;
+    v.root.position.x = e.x; v.root.position.z = e.z;
+    v.root.rotation.y = lerpAngle(v.root.rotation.y, e.yaw, Math.min(1, dt * 6));
+    const sp = Math.hypot(e.vx, e.vz);
+    if (P.turret) P.turret.rotation.y = lerpAngle(P.turret.rotation.y, (e.turretYaw ?? e.yaw) - v.root.rotation.y, Math.min(1, dt * 10));
+    if (e.air) {
+      hull.position.y = e.alt;
+      hull.rotation.x = Math.min(0.25, sp * 0.02); hull.rotation.z = Math.sin(t * 0.9 + e.id) * 0.03;
+      if (P.rotor) P.rotor.rotation.y += dt * (e.alt > 0.3 || sp > 0 ? 28 : 8);
+      if (P.tailRotor) P.tailRotor.rotation.x += dt * 34;
+      P.shadow.scale.setScalar(Math.max(1, 6 - e.alt * 0.2)); P.shadow.material.opacity = 0.25 * Math.max(0.3, 1 - e.alt / 25);
+      if (e.alt < 2 && sp + e.alt > 0.2 && Math.random() < dt * 20) this.fx.burst(e.x + (Math.random() - 0.5) * 6, 0.3, e.z + (Math.random() - 0.5) * 6, 1, this.winter ? [0.95, 0.97, 1] : [0.6, 0.55, 0.45], 3, 1, 0.8, 2);
+    } else if (e.naval) {
+      hull.position.y = -0.55 + Math.sin(t * 1.6 + e.id) * 0.08;
+      hull.rotation.z = Math.sin(t * 1.1 + e.id) * 0.04; hull.rotation.x = -Math.min(0.08, sp * 0.01);
+      if (P.wake) P.wake.material.opacity = Math.min(0.45, sp * 0.06);
+    } else {
+      const bump = sp > 0.2 ? Math.sin(t * 18 + e.id) * 0.02 : 0;
+      hull.position.y = bump; hull.rotation.x = -Math.min(0.04, sp * 0.004);
+      if (e.type.tracked && sp > 0.3 && Math.random() < dt * 6) this.fx.burst(e.x - Math.sin(e.yaw) * 3, 0.3, e.z - Math.cos(e.yaw) * 3, 1, this.winter ? [0.95, 0.97, 1] : [0.45, 0.4, 0.33], 1.5, 4, 0.6, 1);
+    }
+    if (e.anim.hit > 0) { hull.position.x = (Math.random() - 0.5) * 0.08; } else hull.position.x = 0;
+    if (P.gun && e.type.deployFire) P.gun.rotation.x = -0.55 - Math.sin(Math.min(1, (e.anim.shoot || 0) * 8)) * 0.1;
+    if (P.flash) { P.flash.visible = (e.anim.shoot || 0) > 0.05 || (e.anim.fire2 || 0) > 0.05; if (P.flash.visible) { P.flash.rotation.z = Math.random() * 6; if (this._camPos) P.flash.lookAt(this._camPos); } }
+    if (P.beacon) P.beacon.material.emissiveIntensity = Math.floor(t * 3) % 2 ? 2 : 0.2;
+    // low HP smoke
+    if (e.hp / e.maxHp < 0.4 && Math.random() < dt * 5) this.fx.burst(e.x, (e.alt || 0) + 2, e.z, 1, [0.15, 0.15, 0.15], 1, -1, 2, 0.4);
+    const sel = this.selection.has(e);
+    this.setRing(v, sel ? 0x46ff7a : (this.hover === e ? 0xffffff : null));
+    if (v.ring) v.ring.position.y = 0.2;
+  }
+
+  updateStructures(dt, t) {
+    for (const st of this.world.structures) {
+      let sv = this.structViews.get(st.id);
+      if (!sv) {
+        if (!st.model) continue;
+        const g = createStructure(st.model, st.w || 6, st.d || 6, st.country || this.world.map.country);
+        g.position.set(st.x, 0, st.z); g.rotation.y = st.yaw || 0;
+        this.root.add(g); sv = { st, g, dead: 0 }; this.structViews.set(st.id, sv);
+      }
+      const inner = sv.g.children[0];
+      if (!st.alive) {
+        if (sv.dead < 1) { sv.dead = Math.min(1, sv.dead + dt * 0.8); inner.scale.y = 1 - sv.dead * 0.75; inner.rotation.z = sv.dead * 0.06; }
+        if (Math.random() < dt * 3) this.fx.burst(st.x + (Math.random() - 0.5) * st.w * 0.6, 1.5, st.z + (Math.random() - 0.5) * st.d * 0.6, 1, [0.12, 0.12, 0.12], 1, -1, 3, 0.5);
+        continue;
+      }
+      if (st.anim.hit > 0) { inner.position.x = (Math.random() - 0.5) * 0.1; } else inner.position.x = 0;
+      const ud = sv.g.userData;
+      if (ud.beacon) ud.beacon.material.emissiveIntensity = st.model === 'generator' ? (this.world.lightsOn ? 2 : 0.2) : (Math.floor(t * 1.5) % 2 ? 2.5 : 0.2);
+      if (ud.dish) ud.dish.rotation.z = Math.sin(t * 0.3) * 0.5;
+      if (st.hp / st.maxHp < 0.5 && Math.random() < dt * 2) this.fx.burst(st.x, 3, st.z, 1, [0.2, 0.2, 0.2], 1, -0.8, 2, 0.6);
+    }
   }
 
   showGhost(propId, x, z, yaw, valid) {

@@ -98,6 +98,39 @@ export class AudioSys {
     const n = this.noiseSrc(0.4), f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 500;
     const ng = c.createGain(); this.env(ng, 0.25 * v, 0.003, 0.1); n.connect(f); f.connect(ng); this.out(ng, x, 0.1); n.stop(t + 0.2);
   }
+  // heavy guns: tank cannon, autocannon, howitzer (far = deeper, longer tail)
+  cannon(x, z, far = false) {
+    if (!this.ctx || !this.ok('cannon', 70)) return;
+    const v = this.att(x, z, 160); if (v <= 0.01) return;
+    const c = this.ctx, t = this.t;
+    const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(far ? 70 : 95, t); o.frequency.exponentialRampToValueAtTime(28, t + 0.5);
+    const g = c.createGain(); this.env(g, 0.9 * v, 0.003, far ? 0.9 : 0.5); o.connect(g); this.out(g, x, 0.6); o.start(t); o.stop(t + 1.1);
+    const n = this.noiseSrc(0.5), f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900;
+    const ng = c.createGain(); this.env(ng, 0.6 * v, 0.002, 0.4); n.connect(f); f.connect(ng); this.out(ng, x, 0.6); n.stop(t + 0.6);
+  }
+  boom(x, z, heavy = false) {
+    if (!this.ctx || !this.ok('boom', 60)) return;
+    const v = this.att(x, z, heavy ? 200 : 140); if (v <= 0.01) return;
+    const c = this.ctx, t = this.t;
+    const n = this.noiseSrc(0.3), f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(1800, t); f.frequency.exponentialRampToValueAtTime(120, t + 1.2);
+    const g = c.createGain(); this.env(g, (heavy ? 1.0 : 0.7) * v, 0.004, heavy ? 1.6 : 1.0); n.connect(f); f.connect(g); this.out(g, x, 0.8); n.stop(t + 2);
+    const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(60, t); o.frequency.exponentialRampToValueAtTime(22, t + 0.8);
+    const og = c.createGain(); this.env(og, 0.9 * v, 0.004, 0.8); o.connect(og); this.out(og, x, 0); o.start(t); o.stop(t + 1);
+  }
+  // helicopter rotor loop (volume follows the nearest aircraft)
+  rotor(on = true, vol = 0.1) {
+    if (!this.ctx) return;
+    if (!on) return this.stop('rotor', 1);
+    this.loop('rotor', () => {
+      const c = this.ctx, n = this.noiseSrc(0.6), f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 300;
+      const g = c.createGain(); g.gain.value = 0;
+      const lfo = c.createOscillator(); lfo.frequency.value = 18; const lg = c.createGain(); lg.gain.value = 0.5;
+      const am = c.createGain(); am.gain.value = 0.5; lfo.connect(lg); lg.connect(am.gain); lfo.start();
+      n.connect(f); f.connect(am); am.connect(g); g.connect(this.sfx);
+      return { nodes: [n, lfo], gain: g };
+    });
+    const l = this.loops.rotor; if (l) l.gain.gain.setTargetAtTime(vol, this.t, 0.3);
+  }
   crash(x, z) {
     const v = this.att(x, z, 90); if (!this.ctx || v <= 0.02) return;
     const c = this.ctx, t = this.t;
