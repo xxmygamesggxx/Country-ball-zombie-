@@ -232,7 +232,7 @@ export const GREATBELT = {
     b.area('bridge_e', 100, 0, 10, 'Bridge — east end'); b.areaRect('approach', 108, -50, 165, 50, 'East approach');
     b.area('gap1', -30, 11, 6, 'Damaged span 1'); b.area('gap2', 40, 11, 6, 'Damaged span 2');
     b.areaRect('bridge', -110, -9, 100, 9, 'Bridge deck', { kind: 'warn' });
-    b.areaRect('west_end', -165, -40, -112, 40, 'Funen', { kind: 'safe' });
+    b.areaRect('west_end', -165, -92, -106, 92, 'Funen', { kind: 'safe' });
     b.route('trucks', [[150, 0], [110, 0], [40, 0], [-30, 0], [-110, 0], [-150, 0]]);
     for (const [id, x, z] of [['e1', 162, -90], ['e2', 162, 90], ['e3', 162, 0], ['ne', 120, -98], ['se', 120, 98]]) b.spawn(id, x, z);
     b.deploy('denmark', 135, -28, -H); b.deploy('germany', 135, 28, -H); b.deploy('norway', 150, 0, -H);
@@ -252,9 +252,9 @@ export const GREATBELT = {
       { id: 'secure', type: 'reach', stage: 0, area: 'bridge_e', n: 12, text: 'Secure the Great Belt Bridge' },
       { id: 'approach', type: 'clear', stage: 0, area: 'approach', max: 4, garrison: { n: 40, runners: 0.15, brutes: 0.04 }, text: 'Clear the bridge approaches' },
       { id: 'repair', type: 'collect', stage: 1, points: ['gap1', 'gap2'], time: 32, needs: 'engineer', vehicles: ['engineer_vehicle'], text: 'Protect the engineering teams while they repair the damaged spans', pointDone: ['Oberstleutnant Weber', 'Span repaired ({n}/{t}).'], ambush: [{ n: 60, from: ['e1', 'e2', 'e3'], runners: 0.2, brutes: 2, goal: 'bridge_e' }] },
-      { id: 'deck', type: 'noBreach', stage: 1, until: 2, area: 'bridge', max: 30, text: 'Prevent the bridge defenses from being overwhelmed', failText: 'The horde swarmed the bridge.' },
+      { id: 'deck', type: 'noBreach', stage: 1, until: 1, area: 'bridge', max: 30, text: 'Prevent the bridge defenses from being overwhelmed', failText: 'The horde swarmed the bridge.' },
       { id: 'escort', type: 'escort', stage: 2, convoy: 'trucks', need: 4, text: 'Escort the transports across the bridge', done: ['Major Kristensen', 'Transports are on Funen.'] },
-      { id: 'cross', type: 'evacuate', stage: 2, area: 'west_end', frac: 0.7, text: 'Hold until all friendly forces have crossed to Funen', spawnOnStart: [{ n: 80, from: ['e1', 'e2', 'e3', 'ne', 'se'], runners: 0.2, brutes: 3, goal: 'bridge_e' }] },
+      { id: 'cross', type: 'evacuate', stage: 2, area: 'west_end', frac: 0.7, text: 'Hold until all friendly forces have crossed to Funen', spawnOnStart: [{ n: 80, from: ['e1', 'e2', 'ne', 'se'], runners: 0.2, brutes: 3, goal: 'bridge_e' }] },
     ],
     hooks: {
       update(m) {

@@ -317,12 +317,15 @@ export function updateConvoy(w, h, dt) {
   if (!validTarget(h.autoTarget)) h.autoTarget = null;
   let moving = false;
   if (h.convoyGo && !h.arrived && h.route && h.routeIdx < h.route.length) {
-    if (h.blockedAhead) { h.vx = 0; h.vz = 0; h.waitT = (h.waitT || 0) + dt; }
+    // a blocked driver waits briefly for the escort to clear the road, then pushes through slowly instead of being swarmed
+    const blocked = h.blockedAhead && (h.waitT || 0) < 2.5;
+    if (h.blockedAhead) h.waitT = (h.waitT || 0) + dt;
+    if (blocked) { h.vx = 0; h.vz = 0; }
     else {
-      h.waitT = 0;
+      if (!h.blockedAhead) h.waitT = 0;
       const p = h.route[h.routeIdx];
       if (!h.path) { w.setPath(h, p.x, p.z); if (!h.path) h.path = [p]; }
-      const done = followPath(h, h.speed * (h.convoySpeed || 1));
+      const done = followPath(h, h.speed * (h.convoySpeed || 1) * (h.blockedAhead ? 0.45 : 1));
       moving = !done;
       if (done) { h.routeIdx++; h.path = null; if (h.routeIdx >= h.route.length) { h.arrived = true; w.events.emit('convoyArrived', { unit: h }); } }
       else checkStuck(w, h, dt, p.x, p.z);

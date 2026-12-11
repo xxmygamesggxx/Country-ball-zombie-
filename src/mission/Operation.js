@@ -253,6 +253,8 @@ export class Operation extends Mission {
         u.name = `${c.name || 'Convoy'} ${k + 1}`;
         if (c.alsoTag) (this.tagged[c.alsoTag] ||= []).push(u);
         u.route = route.slice(1); u.routeIdx = 0; u.convoyGo = false; u.convoyDelay = k * (c.stagger ?? 2.5); u.convoySpeed = c.speed ?? 0.85;
+        // a convoy waiting for its escort order is parked behind the lines: it cannot be lost before the player is asked to protect it
+        if ((this.def.objectives || []).some((o) => o.type === 'escort' && o.convoy === c.tag)) { u.invulnerable = true; u.ignoredByZombies = true; u.convoyWaiting = true; }
         list.push(u);
         void gi;
       }
@@ -294,7 +296,7 @@ export class Operation extends Mission {
         if (d.ambush) o.rt.ambush = false;
         break;
       case 'escort':
-        for (const [i, u] of (this.tagged[d.convoy] || []).entries()) { u.convoyGo = false; this.after(u.convoyDelay || i * 2.5, () => { u.convoyGo = true; }); }
+        for (const [i, u] of (this.tagged[d.convoy] || []).entries()) { if (u.convoyWaiting) { u.convoyWaiting = false; u.invulnerable = false; u.ignoredByZombies = false; } u.convoyGo = false; this.after(u.convoyDelay || i * 2.5, () => { u.convoyGo = true; }); }
         break;
       case 'destroy':
         for (const id of d.targets) { const s = this.S[id]; if (s) { s.invulnerable = false; s.charge = 0; } }

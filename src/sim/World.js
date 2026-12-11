@@ -409,10 +409,12 @@ export class World {
     const yaw = yawTo(x - cx, z - cz);
     const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = fz, rz = -fx;
     const cols = Math.ceil(Math.sqrt(n * 1.6)), sp = maxR > 0.6 ? maxR * 2 + 1.2 : 1.5;
-    const slots = [];
+    const slots = [], rows = Math.ceil(n / cols);
+    // the block is centred on the ordered point (big groups would otherwise trail far behind it)
+    const back = rows > 3 ? (rows - 1) / 2 : 0;
     for (let i = 0; i < n; i++) {
       const c = i % cols, r = Math.floor(i / cols);
-      const ox = (c - (cols - 1) / 2) * sp, oz = -r * sp;
+      const ox = (c - (cols - 1) / 2) * sp, oz = (back - r) * sp;
       let px = x + rx * ox + fx * oz, pz = z + rz * ox + fz * oz;
       if (this.grid.blockedAt(px, pz)) { const p = this.grid.nearestFree(px, pz) || { x, z }; px = p.x; pz = p.z; }
       slots.push({ x: px, z: pz });
@@ -548,6 +550,8 @@ export class World {
       else if (h.isVehicle) { h.vx = 0; h.vz = 0; }
       else updateCivilian(this, h, dt);
       if (h.wantUnload && h.alive && (!h.air || h.alt <= 1.2)) this.unload(h);
+      // passengers ride along: keep their position on the vehicle so area objectives count them
+      if (h.isVehicle && h.passengers?.length) for (const p of h.passengers) { p.x = h.x; p.z = h.z; }
       if (h.resupplied > 0) h.resupplied -= dt;
       for (const k in h.anim) if (h.anim[k] > 0) h.anim[k] -= dt;
     }
