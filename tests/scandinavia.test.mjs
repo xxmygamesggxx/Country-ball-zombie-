@@ -133,5 +133,41 @@ console.log('— Vehicles');
   check('Vehicle crews count toward force totals', HUMAN_TYPES.mbt.crew === 4 && HUMAN_TYPES.apc.crew === 2);
 }
 
+console.log('— Transport & rescue fixes');
+{
+  const c = getCampaign(5);
+  const world = new World({ map: c.createMap(), seed: 3 });
+  const B = world.map.bounds;
+  // find a water cell next to land for a boat, and a land cell next to it
+  let wp = null, lp = null;
+  for (let x = B.minX + 20; x < B.minX + B.w - 20 && !wp; x += 4) for (let z = B.minZ + 10; z < B.minZ + B.h - 10 && !wp; z += 2) {
+    const q = world.grid.nearestMode(x, z, 'boat', 1, 1); const f = world.grid.nearestFree(x, z + 6, false, 3);
+    if (q && f && Math.abs(q.x - x) < 2 && Math.abs(q.z - z) < 2) { wp = q; lp = f; }
+  }
+  const boat = world.spawnHuman('boat_transport', wp.x, wp.z, { country: 'norway' });
+  const sol = world.spawnHuman('army_rifleman', lp.x, lp.z, { country: 'norway' });
+  const civ = world.spawnHuman('civilian', lp.x + 0.5, lp.z + 0.5, { country: 'norway', state: 'following' });
+  civ.leader = sol; civ.shelter = { x: wp.x + 300, z: wp.z, r: 6 };
+  world.board(sol, boat);
+  run(world, null, 6);
+  check('Following civilians climb into their escort\'s transport', civ.inVehicle && civ.vehicle === boat && civ.state === 'riding', `state ${civ.state}`);
+  boat.x += 2; run(world, null, 0.2);
+  check('Passengers ride at the vehicle\'s position', sol.x === boat.x && sol.z === boat.z);
+  civ.shelter = { x: boat.x, z: boat.z, r: 6 };
+  run(world, null, 0.5);
+  check('Carried civilians are rescued when the transport reaches their shelter', civ.state === 'rescued' && world.stats.rescued === 1 && !boat.passengers.includes(civ));
+  const many = [...Array(120)].map((_, i) => world.spawnHuman('army_rifleman', lp.x + (i % 10), lp.z + Math.floor(i / 10), { country: 'norway' }));
+  const slots = world.formationSlots(many, lp.x + 40, lp.z);
+  const mx = slots.reduce((a, p) => a + p.x, 0) / slots.length;
+  check('Large formations are centred on the ordered point', Math.abs(mx - (lp.x + 40)) < 8, `mean x ${mx.toFixed(1)} vs ${lp.x + 40}`);
+}
+{
+  const c = getCampaign(13);
+  const world = new World({ map: c.createMap(), seed: 5, difficulty: 'normal' });
+  const m = new c.Mission(world, {}); m.setup();
+  const trucks = m.tagged.trucks;
+  check('Waiting convoys are protected until their escort begins', trucks.length === 6 && trucks.every((v) => v.invulnerable && v.ignoredByZombies));
+}
+
 console.log(`\n${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

@@ -128,8 +128,8 @@ export const ALAND = {
     b.waterFn((x, z) => !onIsle(x, z));
     b.pier(28, 12, 44, 20);
     b.city(-80, -20, 10, 60, { block: 22, road: 7, heights: [6, 10] });
-    b.structure('radio1', 'radio', 70, -70, { w: 4, d: 4, hp: 2200, name: 'Coastal station Kökar' });
-    b.structure('radio2', 'radio', 92, 55, { w: 4, d: 4, hp: 2200, name: 'Coastal station Föglö' });
+    b.structure('radio1', 'radio', 70, -70, { w: 4, d: 4, hp: 3200, name: 'Coastal station Kökar' });
+    b.structure('radio2', 'radio', 92, 55, { w: 4, d: 4, hp: 3200, name: 'Coastal station Föglö' });
     b.village(-30, -100, 10, 4);
     b.forest(-110, -40, 30, 80, 0.006, { avoid: [{ x0: -82, z0: -22, x1: 12, z1: 62 }, { x0: 0, z0: 0, x1: 45, z1: 30 }] });
     b.area('harbourA', 20, 16, 12, 'Mariehamn harbour'); b.areaRect('town', -80, -20, 10, 60, 'Mariehamn');

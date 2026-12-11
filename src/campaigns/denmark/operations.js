@@ -180,7 +180,7 @@ export const COPENHAGEN = {
     b.area('b1', 0, -60, 8, 'Knippelsbro'); b.area('b2', 0, 0, 8, 'Børsbroen'); b.area('b3', 0, 60, 8, 'Langebro');
     b.areaRect('east', 10, -118, 94, 118, 'Old town streets');
     b.areaRect('evac', 20, -20, 64, 20, 'Central evacuation zone', { kind: 'safe' });
-    b.area('pN', 42, -36, 10, 'North perimeter'); b.area('pS', 42, 36, 10, 'South perimeter'); b.area('pE', 74, 0, 10, 'East perimeter');
+    b.area('pN', 44, -27, 9, 'North perimeter'); b.area('pS', 42, 36, 10, 'South perimeter'); b.area('pE', 74, 0, 10, 'East perimeter');
     b.areaRect('west', -118, -80, -12, 80, 'West of the canal', { kind: 'safe' });
     b.civ('city', [[20, -80], [40, -100], [70, -70], [86, -40], [80, 40], [60, 90], [30, 100], [18, 70], [86, 90], [50, -90], [26, -30], [70, 30]]);
     for (const [id, x, z] of [['n1', 30, -118], ['n2', 80, -118], ['s1', 30, 118], ['s2', 80, 118], ['e', 92, 0]]) b.spawn(id, x, z);
@@ -279,7 +279,7 @@ export const JUTLAND = {
   createMap() {
     const b = new MapBuilder({ id: 'aarhus', name: 'Aarhus — city centre', country: 'denmark', w: 240, h: 240, theme: 'urban', seed: 1414, palette: 'danish' });
     b.coast('e', 100, 3, 0.04, 1);
-    b.city(-118, -118, 96, 118, { block: 34, road: 9, heights: [9, 16], keepOpen: [{ x0: -20, z0: -20, x1: 20, z1: 20 }, { x0: 40, z0: -90, x1: 90, z1: -50 }], shops: ['BAGERI', 'APOTEK', 'KIOSK'] });
+    b.city(-118, -118, 96, 118, { block: 34, road: 9, heights: [9, 16], keepOpen: [{ x0: -20, z0: -20, x1: 20, z1: 20 }, { x0: 40, z0: -90, x1: 90, z1: -50 }, { x0: -40, z0: -120, x1: 40, z1: -92 }], shops: ['BAGERI', 'APOTEK', 'KIOSK'] });
     b.building(-14, -40, 14, -26, { name: 'AARHUS RÅDHUS', h: 18, color: '#9aa0a5', roof: 'flat', style: 'modern' });
     b.structure('stack1', 'supply_stack', 52, -72, { w: 5, d: 5, hp: 1400, invulnerable: true, ignoreZ: true, name: 'Abandoned supplies' });
     b.structure('stack2', 'supply_stack', 66, -60, { w: 5, d: 5, hp: 1400, invulnerable: true, ignoreZ: true, name: 'Abandoned supplies' });
@@ -288,7 +288,7 @@ export const JUTLAND = {
     b.areaRect('centre', -20, -20, 20, 20, 'City centre');
     b.area('depotA', 64, -70, 14, 'Supply depot');
     b.area('west', -112, 0, 14, 'West exit', { kind: 'safe' });
-    b.area('north', 0, -112, 14, 'North road', { kind: 'safe' });
+    b.areaRect('north', -38, -119, 38, -94, 'North road', { kind: 'safe' });
     b.route('wounded', [[0, 8], [-40, 6], [-80, 4], [-112, 0]]);
     b.civ('civ', [[-60, -60], [-40, 40], [40, 40], [60, 80], [-80, 80], [30, -40], [-30, -80], [80, 20], [-90, -20], [10, 90]]);
     for (const [id, x, z] of [['s1', -60, 118], ['s2', 60, 118], ['e1', 98, 60], ['e2', 98, -20], ['sw', -118, 100]]) b.spawn(id, x, z);

@@ -4,6 +4,7 @@ import { dist, yawTo, lerpAngle } from '../core/math.js';
 import { followPath, steerTo } from './HumanAI.js';
 
 export function updateCivilian(w, c, dt) {
+  if (c.inVehicle) { c.vx = 0; c.vz = 0; if (c.state !== 'riding') c.state = 'riding'; return; }
   // Panic overlay when zombies are close
   const threat = c.state === 'hidden' ? null : w.findZombieNear(c.x, c.z, c.state === 'pedestrian' || c.state === 'panic' ? 7 : 4.5);
   if (threat && c.fleeT <= 0) {
@@ -38,8 +39,20 @@ export function updateCivilian(w, c, dt) {
       }
       break;
     }
+    case 'riding': { c.vx = 0; c.vz = 0; if (!c.inVehicle) { c.state = 'toShelter'; c.path = null; } break; }
     case 'following': {
       const L = c.leader;
+      // the escort climbed into a transport (a boat across the fjord, a truck out of town): climb in after them
+      if (L && L.alive && L.inVehicle && L.vehicle?.alive && L.vehicle.seats > L.vehicle.passengers.length && dist(c.x, c.z, L.vehicle.x, L.vehicle.z) < 30) {
+        const V = L.vehicle, dv = dist(c.x, c.z, V.x, V.z);
+        // a boat lies off the shore: close enough to step across is close enough
+        if (dv < V.radius + (V.naval ? 10 : 2.6)) { if (w.board(c, V)) { c.state = 'riding'; break; } }
+        if (dv < 14) { c.path = null; steerTo(c, V.x, V.z, c.speed * 1.1, 0.5); break; }
+        c.repathT -= dt;
+        if (c.repathT <= 0 || !c.path) { c.repathT = 0.7; w.setPath(c, V.x, V.z); }
+        if (c.path) { if (followPath(c, c.speed * 1.1)) c.path = null; } else steerTo(c, V.x, V.z, c.speed, 0.5);
+        break;
+      }
       if (!L || !L.alive || L.removed || L.inVehicle || (w.safeZone && w.inSafeZone(L.x, L.z)) || dist(c.x, c.z, L.x, L.z) > 24 || (c.shelter && dist(L.x, L.z, c.shelter.x, c.shelter.z) < (c.shelter.r || 8) + 6)) {
         c.state = 'toShelter'; c.path = null; break;
       }

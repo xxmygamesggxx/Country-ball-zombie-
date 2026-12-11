@@ -272,6 +272,7 @@ export class World {
       const q = ring(k, pass.length);
       if (!q) { this.killHuman(p, 'drowned'); return; }
       p.x = q.x; p.z = q.z; p.order = { type: 'idle', x: q.x, z: q.z };
+      if (!p.controllable) { p.state = 'toShelter'; p.path = null; }
       this.damageHuman(p, 25 + this.rng.next() * 30, null);
       this.events.emit('unboarded', { unit: p, vehicle: v });
     });
@@ -345,6 +346,7 @@ export class World {
       if (!q) { this.events.emit('cantUnload', { vehicle: v }); break; }
       const p = pass[k];
       p.inVehicle = false; p.vehicle = null; p.x = q.x; p.z = q.z; p.order = { type: 'idle', x: q.x, z: q.z };
+      if (!p.controllable) { p.state = 'toShelter'; p.path = null; }
       out.push(p);
       this.events.emit('unboarded', { unit: p, vehicle: v });
     }
@@ -551,7 +553,15 @@ export class World {
       else updateCivilian(this, h, dt);
       if (h.wantUnload && h.alive && (!h.air || h.alt <= 1.2)) this.unload(h);
       // passengers ride along: keep their position on the vehicle so area objectives count them
-      if (h.isVehicle && h.passengers?.length) for (const p of h.passengers) { p.x = h.x; p.z = h.z; }
+      if (h.isVehicle && h.passengers?.length) {
+        for (const p of h.passengers) { p.x = h.x; p.z = h.z; }
+        // civilians carried by a transport are safe once it reaches their shelter
+        for (const p of h.passengers.slice()) {
+          if (p.controllable || p.state !== 'riding') continue;
+          const sh = p.shelter || this.shelterPoint;
+          if (sh && dist2(h.x, h.z, sh.x, sh.z) < ((sh.r || 6) + 16) ** 2) { h.passengers = h.passengers.filter((q) => q !== p); p.inVehicle = false; p.vehicle = null; this.rescueCivilian(p); }
+        }
+      }
       if (h.resupplied > 0) h.resupplied -= dt;
       for (const k in h.anim) if (h.anim[k] > 0) h.anim[k] -= dt;
     }

@@ -222,7 +222,7 @@ export const FJORD = {
       { id: 'escort', type: 'escort', stage: 1, convoy: 'convoy', need: 4, text: 'Escort the convoy to Lærdal', done: ['Cdr. Solberg', 'Convoy has arrived.'] },
       { id: 'boats', type: 'protect', stage: 1, until: 1, tag: 'boats', allowLoss: 1, text: 'Protect the supply boats and transports', failText: 'The supply boats were lost.' },
       { id: 'banks', type: 'defend', stage: 1, waves: [{ at: 15, n: 35, from: ['n1', 's1'], runners: 0.25 }, { at: 80, n: 45, from: ['n2', 's2'], runners: 0.25, brutes: 1 }, { at: 150, n: 55, from: ['n2', 's2', 'e'], runners: 0.3, brutes: 2 }], text: 'Defend the convoy from shoreline attacks' },
-      { id: 'stranded', type: 'rescue', stage: 1, tag: 'stranded', frac: 0.5, text: 'Rescue stranded survivors (bring them to Lærdal)' },
+      { id: 'stranded', type: 'rescue', stage: 1, tag: 'stranded', frac: 0.5, text: 'Rescue stranded survivors (lead them to Lærdal — ferry the south bank by boat)' },
       { id: 'harbour', type: 'reach', stage: 1, area: 'harbour', n: 12, text: 'Reach the final safe harbour', done: ['Cdr. Solberg', 'Lærdal is secure.'] },
     ],
     victoryText: 'The convoy reached Lærdal. The inland camps will be fed.',
