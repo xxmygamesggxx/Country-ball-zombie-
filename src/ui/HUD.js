@@ -98,7 +98,7 @@ export class HUD {
       const h = m.horde, total = h.total || 100000, left = Math.max(0, Math.round(total - h.defeated));
       const fill = $('#horde-fill'); fill.style.width = `${(left / total) * 100}%`;
       $('#horde-wave').textContent = h.done ? 'DEFEATED' : `WAVE ${Math.min(h.plan.length, h.wave + 1)} / ${h.plan.length}${h.state === 'pause' ? ` · next in ${Math.ceil(Math.max(0, h.t))}s` : ''}`;
-      $('#horde-text').textContent = `${left.toLocaleString('en')} of ${total.toLocaleString('en')} remaining · ${Math.round(h.atSea || 0).toLocaleString('en')} destroyed at sea · ${s.world.zombies.length} ashore`;
+      $('#horde-text').textContent = `${left.toLocaleString('en')} of ${total.toLocaleString('en')} remaining · ${Math.round(h.atSea || 0).toLocaleString('en')} destroyed at sea · ${Math.round(h.onBeach || 0).toLocaleString('en')} on the beaches · ${s.world.zombies.length} ashore`;
     } else hp.classList.add('hidden');
     const ready = $('#btn-ready');
     ready.classList.toggle('hidden', m.phase !== 'prep');

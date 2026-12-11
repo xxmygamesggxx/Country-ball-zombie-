@@ -128,10 +128,11 @@ export class Session {
   tutorial() {
     const hud = this.hud, w = this.world;
     if (!this.campaign.legacy) {
+      const touch = matchMedia('(pointer: coarse)').matches;
       this.tutorialSteps = [
-        { t: 2, when: () => true, text: 'Faction buttons (top) select each nation\'s forces. Drag-select, right-click to move. Double-click a unit to select its type.' },
-        { t: 16, when: () => w.humans.some((h) => h.isVehicle && h.seats && h.controllable), text: 'Transports: select infantry and right-click a vehicle to board. Select the vehicle and press U to unload.' },
-        { t: 34, when: () => true, text: 'Supply trucks and depots rearm nearby units; medics and ambulances heal and slow infection. Engineers repair vehicles and build (N).' },
+        { t: 2, when: () => true, text: touch ? 'Faction buttons (top) select each nation\'s forces. Tap a unit or use the box tool to select, tap the ground to move.' : 'Faction buttons (top) select each nation\'s forces. Drag-select, right-click to move. Double-click a unit to select its type.' },
+        { t: 16, when: () => w.humans.some((h) => h.isVehicle && h.seats && h.controllable), text: touch ? 'Transports: select infantry and tap Load, or tap a vehicle to board. Select the vehicle and tap Unload.' : 'Transports: select infantry and right-click a vehicle to board. Select the vehicle and press U to unload.' },
+        { t: 34, when: () => true, text: touch ? 'Supply trucks and depots rearm nearby units; medics and ambulances heal and slow infection. Engineers repair vehicles and build barriers.' : 'Supply trucks and depots rearm nearby units; medics and ambulances heal and slow infection. Engineers repair vehicles and build (N).' },
       ];
       return;
     }
@@ -206,10 +207,18 @@ export class Session {
     this.world.issue(u, { type: 'haul', prop, tx: x, tz: z, trot: rot });
     this.effects.marker(x, z, 0xffb347); this.ack();
   }
+  // Engineers (and engineer vehicles) build concrete barriers; police and other troops build road barriers.
+  buildProp() { return this.selectedUnits().some((u) => u.type.builder) ? 'concrete' : 'road_barrier'; }
   commandBuild(x, z, rot) {
-    const u = this.nearestSelected(x, z);
+    const propId = this.buildProp();
+    let u = null, bd = Infinity;
+    for (const c of this.selectedUnits()) {
+      if (c.carrying || c.order.type === 'build' || (propId === 'concrete' && !c.type.builder)) continue;
+      const d = (c.x - x) ** 2 + (c.z - z) ** 2; if (d < bd) { bd = d; u = c; }
+    }
+    u ||= this.nearestSelected(x, z);
     if (!u) return this.audio.ui('error');
-    if (!this.world.issue(u, { type: 'build', propId: 'road_barrier', tx: x, tz: z, trot: rot })) return this.audio.ui('error');
+    if (!this.world.issue(u, { type: 'build', propId, tx: x, tz: z, trot: rot })) return this.audio.ui('error');
     this.effects.marker(x, z, 0xffb347); this.ack();
   }
   // Infantry board a transport; vehicles in the selection follow it instead.
@@ -320,6 +329,11 @@ export class Session {
     if (this.snow) this.snow.update(sdt, this.renderer.camera.position.x, this.renderer.camera.position.z);
     // animated city bits
     const A = this.city.anim;
+    if (A.areas) for (const v of A.areas) {
+      const a = v.a, p = a.progress || 0;
+      if (v.fill) { v.fill.visible = p > 0 && !a.done; if (v.fill.visible) { v.fill.scale.setScalar(Math.max(0.01, p)); v.fill.material.opacity = 0.25 + Math.sin(this.time * 4) * 0.08; } }
+      if (a.done && !v.doneSet) { v.doneSet = true; v.mat.color.set(0x5cff8f); }
+    }
     if (A.water) A.water.position.y = -0.42 + Math.sin(this.time * 0.8) * 0.04;
     if (A.beacons && A.beacons.length) { const on = !!this.world.lightsOn; for (const b of A.beacons) b.material.emissiveIntensity = on ? 2.2 : 0.05; }
     if (this.lamp) {

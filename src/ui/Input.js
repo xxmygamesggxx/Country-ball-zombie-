@@ -9,7 +9,7 @@ const MODE_TEXT = {
   move: 'MOVE — click a destination',
   pickProp: 'BARRICADE — click a car, dumpster, barrier or police vehicle to move it',
   placeProp: 'PLACE — click where it goes (T / ↻ rotates, Esc cancels). Green = valid',
-  build: 'BUILD BARRIER — click where to build (T / ↻ rotates)',
+  build: 'BUILD BARRIER — click where to build (T / ↻ rotates; engineers build concrete)',
   repair: 'REPAIR — click a damaged barricade or vehicle',
 };
 
@@ -255,7 +255,7 @@ export class Input {
       }
       case 'pickProp': {
         const b = this.pickProp(gp);
-        if (!b || !b.movable || b.carrier) { s.app.audio.ui('error'); s.hud.hint('Pick a movable object: police car, van, abandoned car, dumpster or road barrier.', 4); return; }
+        if (!b || !b.movable || b.carrier) { s.app.audio.ui('error'); s.hud.hint('Pick a movable object: a car, police vehicle, dumpster or road barrier.', 4); return; }
         this.prop = b; this.manualRot = false; this.ghostRot = b.yaw; this.setMode('placeProp'); return;
       }
       case 'placeProp': {
@@ -267,9 +267,10 @@ export class Input {
       }
       case 'build': {
         if (!gp) return;
-        const rot = this.placementRot(gp.x, gp.z, PROPS.road_barrier);
+        const bp = s.buildProp();
+        const rot = this.placementRot(gp.x, gp.z, PROPS[bp]);
         if (s.world.resources.barrierKits <= 0) { s.app.audio.ui('error'); s.hud.hint('No barrier kits left.', 3); this.setMode(null); return; }
-        if (!s.world.canPlace('road_barrier', gp.x, gp.z, rot)) { s.app.audio.ui('error'); return; }
+        if (!s.world.canPlace(bp, gp.x, gp.z, rot)) { s.app.audio.ui('error'); return; }
         s.commandBuild(gp.x, gp.z, rot);
         if (shift && s.world.resources.barrierKits > 0) return;
         break;
@@ -326,7 +327,7 @@ export class Input {
     if (this.mode !== 'placeProp' && this.mode !== 'build') return;
     const gp = this.ground(sx, sy);
     if (!gp) { v.hideGhost(); return; }
-    const id = this.mode === 'build' ? 'road_barrier' : this.prop.propId;
+    const id = this.mode === 'build' ? this.s.buildProp() : this.prop.propId;
     const def = PROPS[id];
     const rot = this.placementRot(gp.x, gp.z, def);
     v.showGhost(id, gp.x, gp.z, rot, this.s.world.canPlace(id, gp.x, gp.z, rot, this.prop));

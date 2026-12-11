@@ -153,7 +153,7 @@ export const ZDAY = {
         if (!h) return null;
         const rem = Math.max(0, HORDE_TOTAL - h.defeated);
         const wave = h.state === 'pause' ? `NEXT WAVE IN ${Math.ceil(h.t)}s` : `WAVE ${h.wave + 1}/${WAVES}`;
-        return `Z-DAY · ${wave} · HORDE REMAINING ${fmt(rem)} / ${fmt(HORDE_TOTAL)} · defeated at sea ${fmt(h.atSea)} · on the beaches ${fmt(h.onBeach)} · ashore ${m.world.zombies.length}`;
+        return `Z-DAY · ${wave} · ${fmt(rem)} REMAINING`;
       },
     },
     victoryText: 'Z-Day: one hundred thousand infected stopped on the Danish coast.',

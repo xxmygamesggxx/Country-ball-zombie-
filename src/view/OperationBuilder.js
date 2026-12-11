@@ -18,7 +18,7 @@ export function buildOperationMap(map, scene) {
   const root = new THREE.Group(); root.name = 'operation';
   const T = THEMES[map.theme] || THEMES.snow;
   const B = map.bounds, cx = B.minX + B.w / 2, cz = B.minZ + B.h / 2;
-  const anim = { bulbs: [], flags: [], water: null, beacons: [] };
+  const anim = { bulbs: [], flags: [], water: null, beacons: [], areas: [] };
   const deckRects = [...(map.bridges || []), ...(map.piers || [])];
   const inRect = (x, z, r, m = 0) => x >= r.x0 - m && x <= r.x1 + m && z >= r.z0 - m && z <= r.z1 + m;
   // terrain water ignores bridge decks and piers (those are drawn as structures over the water)
@@ -249,6 +249,11 @@ export function buildOperationMap(map, scene) {
       mk = new THREE.Mesh(new THREE.RingGeometry(Math.max(0.5, a.r - 0.35), a.r, 48), mat); mk.rotation.x = -Math.PI / 2; mk.position.set(a.x, 0.07, a.z);
     }
     mk.renderOrder = 2; root.add(mk);
+    // progress fill for work objectives (repair, restore power, load cargo...) — grows from the centre
+    const fm = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.3, depthWrite: false });
+    const fg = a.x0 !== undefined ? new THREE.PlaneGeometry(a.x1 - a.x0, a.z1 - a.z0) : new THREE.CircleGeometry(a.r, 40);
+    const fill = new THREE.Mesh(fg, fm); fill.rotation.x = -Math.PI / 2; fill.position.set(a.x, 0.065, a.z); fill.visible = false; fill.renderOrder = 2; root.add(fill);
+    anim.areas.push({ a, mat, fill });
     if (a.label) root.add(labelSprite(a.label, a.x, a.x0 !== undefined ? a.z0 + 2 : a.z - a.r - 1, col));
   }
   for (const l of map.labels || []) root.add(labelSprite(l.text, l.x, l.z, 0xffffff, 1.6));
